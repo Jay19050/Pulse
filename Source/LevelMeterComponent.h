@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <atomic>
 
 // L/R peak + RMS meter with peak-hold ticks. Fed directly from the same stereo
 // blocks as SpectrumAnalyzer/GoniometerComponent - it computes its own peak/RMS
@@ -34,11 +35,11 @@ private:
     static float linearToNormalized(float linear);
 
     ChannelLevels left, right;
+    std::atomic<float> inputLeftPeak { 0.0f };
+    std::atomic<float> inputLeftRms { 0.0f };
+    std::atomic<float> inputRightPeak { 0.0f };
+    std::atomic<float> inputRightRms { 0.0f };
     bool active = false;
-
-    // SpinLock, not CriticalSection - see GoniometerComponent's identical
-    // choice for the same reason: pushStereo() runs on the audio thread.
-    juce::SpinLock dataLock;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(LevelMeterComponent)
 };

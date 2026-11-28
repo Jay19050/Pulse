@@ -1,29 +1,39 @@
 #include "WaveformBuffer.h"
 
+WaveformBuffer::WaveformBuffer()
+{
+    for (auto& sample : ring)
+        sample.store(0.0f, std::memory_order_relaxed);
+}
+
 void WaveformBuffer::push(const float* left, const float* right, int numSamples)
 {
     if (left == nullptr || numSamples <= 0)
         return;
 
-    const juce::SpinLock::ScopedLockType sl(lock);
+    if (clearRequested.exchange(false, std::memory_order_acq_rel))
+        writeCount = 0;
 
     for (int i = 0; i < numSamples; ++i)
     {
         const float l = left[i];
         const float r = right != nullptr ? right[i] : l;
 
-        ring[writePos] = juce::jlimit(-1.0f, 1.0f, 0.5f * (l + r));
-        writePos = (writePos + 1) % (size_t) capacity;
+        const size_t index = static_cast<size_t>(writeCount % capacity);
+        ring[index].store(juce::jlimit(-1.0f, 1.0f, 0.5f * (l + r)),
+                          std::memory_order_relaxed);
+        ++writeCount;
     }
 
-    written = juce::jmin((size_t) capacity, written + (size_t) numSamples);
+    publishedWriteCount.store(writeCount, std::memory_order_release);
 }
 
 void WaveformBuffer::getRecent(int numSamples, std::vector<float>& out) const
 {
-    const juce::SpinLock::ScopedLockType sl(lock);
-
-    const int available = (int) juce::jmin((size_t) numSamples, written);
+    const uint64_t end = publishedWriteCount.load(std::memory_order_acquire);
+    const uint64_t count = juce::jmin(static_cast<uint64_t>(juce::jmax(0, numSamples)),
+                                      juce::jmin(end, static_cast<uint64_t>(capacity)));
+    const int available = static_cast<int>(count);
 
     // resize() only reallocates when growing past the vector's current
     // capacity; since MainComponent passes the same persistent vector every
@@ -31,21 +41,15 @@ void WaveformBuffer::getRecent(int numSamples, std::vector<float>& out) const
     // first couple of calls - no heap traffic in steady state.
     out.resize((size_t) available);
 
-    // writePos points at the NEXT slot to be written, i.e. one past the
-    // newest sample. Walk backwards from there to fill `out` oldest-first.
-    size_t readPos = (writePos + (size_t) capacity - (size_t) available) % (size_t) capacity;
-
     for (int i = 0; i < available; ++i)
     {
-        out[(size_t) i] = ring[readPos];
-        readPos = (readPos + 1) % (size_t) capacity;
+        const size_t index = static_cast<size_t>((end - count + static_cast<uint64_t>(i)) % capacity);
+        out[(size_t) i] = ring[index].load(std::memory_order_relaxed);
     }
 }
 
 void WaveformBuffer::clear()
 {
-    const juce::SpinLock::ScopedLockType sl(lock);
-    ring.fill(0.0f);
-    writePos = 0;
-    written = 0;
+    publishedWriteCount.store(0, std::memory_order_release);
+    clearRequested.store(true, std::memory_order_release);
 }

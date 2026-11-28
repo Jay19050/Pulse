@@ -10,7 +10,7 @@ namespace
 LevelMeterComponent::LevelMeterComponent()
 {
     setOpaque(false);
-    startTimerHz(30);
+    startTimerHz(60);
 }
 
 void LevelMeterComponent::pushStereo(const float* leftData, const float* rightData, int numSamples)
@@ -33,12 +33,12 @@ void LevelMeterComponent::pushStereo(const float* leftData, const float* rightDa
         sumSquaresR += static_cast<double>(r) * r;
     }
 
-    const juce::SpinLock::ScopedLockType lock(dataLock);
-
-    left.peak  = peakL;
-    right.peak = peakR;
-    left.rms   = static_cast<float>(std::sqrt(sumSquaresL / numSamples));
-    right.rms  = static_cast<float>(std::sqrt(sumSquaresR / numSamples));
+    inputLeftPeak.store(peakL, std::memory_order_relaxed);
+    inputRightPeak.store(peakR, std::memory_order_relaxed);
+    inputLeftRms.store(static_cast<float>(std::sqrt(sumSquaresL / numSamples)),
+                       std::memory_order_relaxed);
+    inputRightRms.store(static_cast<float>(std::sqrt(sumSquaresR / numSamples)),
+                        std::memory_order_relaxed);
 }
 
 void LevelMeterComponent::setActive(bool shouldBeActive)
@@ -54,7 +54,10 @@ float LevelMeterComponent::linearToNormalized(float linear)
 
 void LevelMeterComponent::timerCallback()
 {
-    const juce::SpinLock::ScopedLockType lock(dataLock);
+    left.peak = inputLeftPeak.load(std::memory_order_relaxed);
+    left.rms = inputLeftRms.load(std::memory_order_relaxed);
+    right.peak = inputRightPeak.load(std::memory_order_relaxed);
+    right.rms = inputRightRms.load(std::memory_order_relaxed);
 
     auto updateChannel = [](ChannelLevels& ch, bool isActive)
     {
@@ -139,8 +142,6 @@ void LevelMeterComponent::paint(juce::Graphics& g)
     PulseTheme::panelBackground(g, bounds);
 
     auto area = bounds.reduced(10.0f);
-
-    const juce::SpinLock::ScopedLockType lock(dataLock);
 
     drawChannel(g, area.removeFromTop(38.0f), left, "L");
     area.removeFromTop(6.0f);

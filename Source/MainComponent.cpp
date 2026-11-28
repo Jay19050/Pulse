@@ -70,7 +70,9 @@ MainComponent::MainComponent()
 
     startAudio();
     refreshDeviceList();
-    startTimerHz(30);
+    // Sample and publish visualizer data at display-friendly cadence. The
+    // analyzer runs on the capture thread; this is only the UI handoff.
+    startTimerHz(60);
 }
 
 MainComponent::~MainComponent()
@@ -173,10 +175,11 @@ void MainComponent::timerCallback()
     // Only the visualizer needs an unconditional per-tick repaint from this
     // timer: header/mode-selector/settings only repaint themselves when
     // their own state actually changes (see their setters above), and
-    // Goniometer/LevelMeter already run their own independent 30Hz timers
+    // Goniometer/LevelMeter already run their own independent 60Hz timers
     // that repaint themselves. The previous blanket repaint() on the whole
     // window forced all of those to redraw every tick regardless, even
-    // though most of them had nothing new to show.
+    // though most of them had nothing new to show. At 60Hz these components
+    // keep their own matching cadence for responsive stereo feedback.
     visualizer.repaint();
 }
 

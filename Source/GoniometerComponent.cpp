@@ -5,49 +5,48 @@
 GoniometerComponent::GoniometerComponent()
 {
     setOpaque(false);
-    startTimerHz(30);
+    startTimerHz(60);
 }
 
 void GoniometerComponent::clearTrace()
 {
-    const juce::SpinLock::ScopedLockType lock(dataLock);
-    recent.clear();
+    recentFrames.store(0, std::memory_order_release);
 }
 
 void GoniometerComponent::setActive(bool shouldBeActive)
 {
-    if (active != shouldBeActive)
+    const bool wasActive = active.exchange(shouldBeActive, std::memory_order_acq_rel);
+    if (wasActive != shouldBeActive)
     {
-        active = shouldBeActive;
-
-        if (! active)
+        if (!shouldBeActive)
             clearTrace();
     }
 }
 
 void GoniometerComponent::pushStereo(const float* left, const float* right, int numSamples)
 {
-    if (! active || left == nullptr || right == nullptr || numSamples <= 0)
+    if (!active.load(std::memory_order_relaxed) || left == nullptr || right == nullptr || numSamples <= 0)
         return;
 
     const int keep  = juce::jmin(numSamples, kMaxDots);
     const int start = numSamples - keep;   // the newest frames in this block
 
-    const juce::SpinLock::ScopedLockType lock(dataLock);
-
-    recent.resize(static_cast<size_t>(keep) * 2);
+    recentFrames.store(0, std::memory_order_release);
 
     for (int i = 0; i < keep; ++i)
     {
-        recent[(size_t) i * 2]     = juce::jlimit(-1.0f, 1.0f, left[start + i]);
-        recent[(size_t) i * 2 + 1] = juce::jlimit(-1.0f, 1.0f, right[start + i]);
+        recent[(size_t) i * 2].store(juce::jlimit(-1.0f, 1.0f, left[start + i]),
+                                     std::memory_order_relaxed);
+        recent[(size_t) i * 2 + 1].store(juce::jlimit(-1.0f, 1.0f, right[start + i]),
+                                         std::memory_order_relaxed);
     }
+
+    recentFrames.store(keep, std::memory_order_release);
 }
 
-float GoniometerComponent::correlation(const std::vector<float>& interleavedLR)
+float GoniometerComponent::correlation(const float* interleavedLR, size_t frames)
 {
-    const size_t frames = interleavedLR.size() / 2;
-    if (frames == 0)
+    if (interleavedLR == nullptr || frames == 0)
         return 0.0f;
 
     double sumLR = 0.0, sumLL = 0.0, sumRR = 0.0;
@@ -70,7 +69,7 @@ float GoniometerComponent::correlation(const std::vector<float>& interleavedLR)
 
 void GoniometerComponent::timerCallback()
 {
-    if (! active)
+    if (!active.load(std::memory_order_relaxed))
         clearTrace();
 
     repaint();
@@ -106,24 +105,21 @@ void GoniometerComponent::paint(juce::Graphics& g)
     // plots as a vertical line and out-of-phase content plots horizontally - the
     // standard goniometer convention. Note the sign: (R - L), not (L - R) - get
     // this backwards and a left-only signal plots on the wrong side.
+    std::array<float, kMaxDots * 2> traceSnapshot {};
+    const int traceFrames = juce::jlimit(0, kMaxDots, recentFrames.load(std::memory_order_acquire));
+    for (int i = 0; i < traceFrames * 2; ++i)
+        traceSnapshot[(size_t) i] = recent[(size_t) i].load(std::memory_order_relaxed);
+
+    const float dotScale = 0.70710678f; // 1/sqrt(2)
+    g.setColour(juce::Colour(PulseTheme::Accent).withAlpha(0.85f));
+
+    for (int i = 0; i < traceFrames; ++i)
     {
-        const juce::SpinLock::ScopedLockType lock(dataLock);
-
-        const size_t frames = recent.size() / 2;
-        const float  k = 0.70710678f;   // 1/sqrt(2)
-
-        g.setColour(juce::Colour(PulseTheme::Accent).withAlpha(0.85f));
-
-        for (size_t i = 0; i < frames; ++i)
-        {
-            const float l  = recent[2 * i];
-            const float rr = recent[2 * i + 1];
-
-            const float x = cx + (rr - l) * k * r;
-            const float y = cy - (l + rr) * k * r;
-
-            g.fillEllipse(x - 1.0f, y - 1.0f, 2.0f, 2.0f);
-        }
+        const float l = traceSnapshot[(size_t) i * 2];
+        const float rr = traceSnapshot[(size_t) i * 2 + 1];
+        const float x = cx + (rr - l) * dotScale * r;
+        const float y = cy - (l + rr) * dotScale * r;
+        g.fillEllipse(x - 1.0f, y - 1.0f, 2.0f, 2.0f);
     }
 
     // Axis labels around the circle's edge.
@@ -149,12 +145,7 @@ void GoniometerComponent::paint(juce::Graphics& g)
                    juce::Justification::centred);
 
     // Correlation meter: +1 (mono) at the right, -1 (out of phase) at the left.
-    float corr = 0.0f;
-
-    {
-        const juce::SpinLock::ScopedLockType lock(dataLock);
-        corr = correlation(recent);
-    }
+    const float corr = correlation(traceSnapshot.data(), static_cast<size_t>(traceFrames));
 
     g.setColour(juce::Colour(PulseTheme::Outline).withAlpha(0.4f));
     g.drawRoundedRectangle(meterArea, 3.0f, 1.0f);

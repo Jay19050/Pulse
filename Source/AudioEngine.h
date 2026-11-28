@@ -28,6 +28,7 @@ public:
     bool isRunning() const noexcept { return running.load(); }
     double getSampleRate() const noexcept { return sampleRate.load(); }
     int getNumInputChannels() const noexcept { return numInputChannels.load(); }
+    int getCaptureBufferDurationMs() const noexcept { return captureBufferDurationMs.load(); }
     juce::String getDeviceName() const;
     juce::String getLastError() const;
 
@@ -65,11 +66,6 @@ private:
     void setLastError(juce::String message);
     void setDeviceName(juce::String name);
 
-    void* audioClient = nullptr;
-    void* captureClient = nullptr;
-    void* endpointDevice = nullptr;
-    void* sampleReadyEvent = nullptr;
-
     std::thread captureThread;
 
     juce::String deviceName;
@@ -90,6 +86,7 @@ private:
 
     std::atomic<double> sampleRate { 48000.0 };
     std::atomic<int> numInputChannels { 0 };
+    std::atomic<int> captureBufferDurationMs { 0 };
 
     int bitsPerSample = 32;
     int bytesPerSample = 4;

@@ -1,7 +1,8 @@
 #pragma once
 
 #include <JuceHeader.h>
-#include <vector>
+#include <array>
+#include <atomic>
 
 // Stereo phase scope (Lissajous / vector scope), restyled to match the FxSound Mac
 // reference: a dot-cloud plot of raw (L, R) sample pairs rotated 45 degrees, a
@@ -24,24 +25,15 @@ private:
     void timerCallback() override;
     void clearTrace();
 
-    static float correlation(const std::vector<float>& interleavedLR);
+    static float correlation(const float* interleavedLR, size_t frames);
 
-    // Most recent interleaved (L, R) sample pairs - a rolling window REPLACED each
-    // pushStereo() call, not accumulated across calls. Matches the reference: the
-    // cloud shows "what just happened", not a long historical trail.
+    // Most recent interleaved (L, R) sample pairs. Atomic samples allow paint
+    // and capture to exchange data without making the audio thread wait.
     static constexpr int kMaxDots = 2048;
-    std::vector<float> recent; // interleaved L, R
+    std::array<std::atomic<float>, kMaxDots * 2> recent {};
+    std::atomic<int> recentFrames { 0 };
 
-    bool active = false;
-
-    // SpinLock, not CriticalSection: pushStereo() is called directly from
-    // the audio thread (MainComponent's WASAPI block callback), and this is
-    // exactly the short-critical-section producer/consumer pattern a
-    // spinlock is for - matches WaveformBuffer's already-correct choice for
-    // the same situation. A CriticalSection wraps a heavier native OS mutex;
-    // using one here meant every single audio callback took a real OS lock
-    // for a copy that typically finishes in a few microseconds.
-    juce::SpinLock dataLock;
+    std::atomic<bool> active { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(GoniometerComponent)
 };

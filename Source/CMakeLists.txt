@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Pulse VERSION 0.1.0 LANGUAGES C CXX)
+project(Pulse VERSION 0.1.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,7 @@ juce_add_gui_app(Pulse
     PRODUCT_NAME "Pulse"
     COMPANY_NAME "Pulse"
     BUNDLE_ID "com.pulse.visualizer"
-    VERSION "0.1.0"
+    VERSION "0.1.2"
 )
 
 juce_generate_juce_header(Pulse)

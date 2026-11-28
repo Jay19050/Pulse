@@ -14,7 +14,7 @@
 struct VisualizerSettings
 {
     float sensitivity   = 1.0f;  // 0.4..2.0 - scales analyzed magnitude before it's rendered
-    float smoothing     = 0.35f; // 0.0..0.85 - extra mode-local damping, on top of SpectrumAnalyzer's own
+    float smoothing     = 0.18f; // 0.0..0.85 - extra mode-local damping, on top of SpectrumAnalyzer's own
     float brightness    = 1.0f;  // 0.5..1.6 - scales fill/stroke alpha
     float peakIntensity = 1.0f;  // 0.0..2.0 - scales peak-hold/hot-transient prominence
     float background    = 0.5f;  // 0.0..1.0 - panel background wash; kept in a readable range at paint time

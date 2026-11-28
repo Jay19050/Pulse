@@ -1,4 +1,5 @@
 #include "AudioEngine.h"
+#include "AudioBufferPolicy.h"
 
 #define NOMINMAX
 #include <windows.h>
@@ -50,6 +51,7 @@ AudioEngine::~AudioEngine()
 bool AudioEngine::start()
 {
     stop();
+    captureBufferDurationMs.store(0);
     setLastError({});
     setDeviceName({});
     initComplete.store(false);
@@ -79,18 +81,10 @@ bool AudioEngine::start()
 void AudioEngine::stop()
 {
     running.store(false);
-
-    if (sampleReadyEvent != nullptr)
-        SetEvent(static_cast<HANDLE>(sampleReadyEvent));
-
+    // The capture thread owns the WASAPI handles and event. Let its bounded
+    // 200 ms wait expire instead of sharing an event handle across threads.
     if (captureThread.joinable())
         captureThread.join();
-
-    // The capture thread owns and releases all WASAPI/COM objects.
-    audioClient = nullptr;
-    captureClient = nullptr;
-    endpointDevice = nullptr;
-    sampleReadyEvent = nullptr;
     numInputChannels.store(0);
 }
 
@@ -111,7 +105,7 @@ bool AudioEngine::initialiseLoopback(void*& outAudioClient,
     WAVEFORMATEX* mixFormat = nullptr;
     HANDLE eventHandle = nullptr;
     const WAVEFORMATEXTENSIBLE* ext = nullptr;
-    const REFERENCE_TIME bufferDuration = 200000; // 20 ms
+    REFERENCE_TIME selectedBufferDuration = 0;
 
     HRESULT hr = CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
                                   CLSCTX_ALL, IID_PPV_ARGS(&enumerator));
@@ -201,33 +195,31 @@ bool AudioEngine::initialiseLoopback(void*& outAudioClient,
     // Windows render-device loopback. This captures the audio that Windows
     // is rendering without opening an output stream of our own.
     //
-    // Buffer duration is the dominant contributor to Pulse's end-to-end
-    // latency - everything downstream (FFT, smoothing, the 30Hz UI timer)
-    // adds low tens of milliseconds at most, but this single WASAPI setting
-    // was 100ms (1,000,000 in REFERENCE_TIME's 100ns units), which is large
-    // even for a *playback* buffer, let alone a capture-only visualizer.
-    // 20ms is a well-established safe floor for shared-mode, event-driven
-    // WASAPI on typical Windows 10/11 hardware; going lower (e.g. 10ms) is
-    // possible but starts to risk glitching on slower/older machines, and
-    // per the brief's own instruction not to blindly minimise every buffer,
-    // 20ms is the balanced choice here. Because Pulse only *listens* (it
-    // never renders this audio itself), the worst case of an occasional
-    // buffer under-run is a dropped visual frame, not audible crackling -
-    // a meaningfully lower-risk failure mode than for a real playback
-    // engine, which is part of why 20ms is reasonable rather than
-    // conservative-to-the-point-of-100ms.
+    // Request low latency first, then retry at a safer duration on a fresh
+    // client if this endpoint rejects the 10ms initialization.
+    hr = PulseAudioPolicy::initializeLoopbackWithFallback(
+        [&](REFERENCE_TIME duration)
+        {
+            safeRelease(client);
+            const HRESULT activationResult = endpoint->Activate(
+                __uuidof(IAudioClient), CLSCTX_ALL, nullptr,
+                reinterpret_cast<void**>(&client));
+            if (FAILED(activationResult))
+                return activationResult;
 
-    hr = client->Initialize(
-        AUDCLNT_SHAREMODE_SHARED,
-        AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
-        bufferDuration,
-        0,
-        mixFormat,
-        nullptr);
+            return client->Initialize(
+                AUDCLNT_SHAREMODE_SHARED,
+                AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_STREAMFLAGS_EVENTCALLBACK,
+                duration,
+                0,
+                mixFormat,
+                nullptr);
+        },
+        selectedBufferDuration);
 
     if (FAILED(hr))
     {
-        setLastError("IAudioClient::Initialize(loopback) failed");
+        setLastError("WASAPI loopback initialization failed at 10ms and 20ms");
         goto fail;
     }
 
@@ -264,6 +256,8 @@ bool AudioEngine::initialiseLoopback(void*& outAudioClient,
 
     CoTaskMemFree(mixFormat);
     safeRelease(enumerator);
+    captureBufferDurationMs.store(static_cast<int>(selectedBufferDuration / 10000),
+                                  std::memory_order_relaxed);
     return true;
 
 fail:
@@ -337,13 +331,6 @@ void AudioEngine::captureThreadMain()
             CoUninitialize();
         return;
     }
-
-    // Publish the handles only after the waiting start() call has observed
-    // successful initialization. The capture thread remains the owner.
-    audioClient = localAudioClient;
-    captureClient = localCaptureClient;
-    endpointDevice = localEndpoint;
-    sampleReadyEvent = localEvent;
 
     auto* client = reinterpret_cast<IAudioClient*>(localAudioClient);
     auto* capture = reinterpret_cast<IAudioCaptureClient*>(localCaptureClient);
@@ -421,10 +408,6 @@ void AudioEngine::captureThreadMain()
     releaseLoopback(localAudioClient, localCaptureClient,
                     localEndpoint, localEvent);
 
-    audioClient = nullptr;
-    captureClient = nullptr;
-    endpointDevice = nullptr;
-    sampleReadyEvent = nullptr;
     numInputChannels.store(0);
 
     if (comInitialisedHere)

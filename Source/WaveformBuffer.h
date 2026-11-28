@@ -1,7 +1,9 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <atomic>
 #include <array>
+#include <cstdint>
 #include <vector>
 
 // A short, continuously-scrolling window of raw mono audio, for the Waveform
@@ -20,6 +22,8 @@ public:
     // memory cost is trivial (a few hundred KB of floats).
     static constexpr int capacity = 1 << 16;
 
+    WaveformBuffer();
+
     void push(const float* left, const float* right, int numSamples);
 
     // Fills `out` with the most recent `numSamples` samples, oldest first.
@@ -34,8 +38,8 @@ public:
     void clear();
 
 private:
-    mutable juce::SpinLock lock;
-    std::array<float, capacity> ring {};
-    size_t writePos = 0;
-    size_t written = 0; // total samples ever pushed, saturates at capacity for size purposes
+    std::array<std::atomic<float>, capacity> ring {};
+    uint64_t writeCount = 0; // capture-thread-owned absolute sample cursor
+    std::atomic<uint64_t> publishedWriteCount { 0 };
+    std::atomic<bool> clearRequested { false };
 };

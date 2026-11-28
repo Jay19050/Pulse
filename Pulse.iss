@@ -1,5 +1,5 @@
-﻿#define MyAppName "Pulse"
-#define MyAppVersion "0.1.0"
+#define MyAppName "Pulse"
+#define MyAppVersion "0.1.2"
 #define MyAppPublisher "Pulse"
 #define MyAppExeName "Pulse.exe"
 
@@ -12,22 +12,23 @@ AppPublisher={#MyAppPublisher}
 DefaultDirName={autopf}\Pulse
 DefaultGroupName=Pulse
 DisableProgramGroupPage=yes
-OutputDir=D:\Pulse\installer
+OutputDir=installer
 OutputBaseFilename=PulseSetup
-UninstallDisplayIcon={app}\Pulse.exe
+UninstallDisplayIcon={app}\Pulse.ico
 Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
 PrivilegesRequired=admin
-ArchitecturesAllowed=x64
-ArchitecturesInstallIn64BitMode=x64
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
 
 [Files]
-Source: "D:\Pulse\build\Pulse_artefacts\Release\Pulse.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "build\Pulse_artefacts\Release\Pulse.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "Source\Pulse.ico"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\Pulse"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Pulse.exe"
-Name: "{autodesktop}\Pulse"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Pulse.exe"
+Name: "{autoprograms}\Pulse"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Pulse.ico"
+Name: "{autodesktop}\Pulse"; Filename: "{app}\Pulse.exe"; IconFilename: "{app}\Pulse.ico"
 
 [Run]
 Filename: "{app}\Pulse.exe"; Description: "Launch Pulse"; Flags: nowait postinstall skipifsilent

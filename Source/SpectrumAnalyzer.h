@@ -1,6 +1,7 @@
 #pragma once
 
 #include <JuceHeader.h>
+#include <atomic>
 
 class SpectrumAnalyzer
 {
@@ -33,6 +34,8 @@ public:
 private:
     void processBlock();
     void rebuildFrequencyMapping();
+    void applyPendingCommands();
+    void publishSnapshot() noexcept;
 
     double sampleRate = 48000.0;
 
@@ -66,7 +69,16 @@ private:
     float currentLevel = 0.0f;
     bool active = false;
 
-    mutable juce::SpinLock snapshotLock;
+    // The capture thread owns the FFT state. The UI reads this atomic
+    // publication without taking a lock that could stall audio capture.
+    std::array<std::atomic<float>, spectrumPoints> publishedFast {};
+    std::array<std::atomic<float>, spectrumPoints> publishedSlow {};
+    std::array<std::atomic<float>, spectrumPoints> publishedPeak {};
+    std::atomic<float> publishedLevel { 0.0f };
+    std::atomic<bool> publishedActive { false };
+    std::atomic<double> requestedSampleRate { 48000.0 };
+    std::atomic<bool> prepareRequested { true };
+    std::atomic<bool> clearPeakRequested { false };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SpectrumAnalyzer)
 };

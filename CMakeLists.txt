@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(Pulse VERSION 0.1.0 LANGUAGES C CXX)
+project(Pulse VERSION 0.1.2 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -22,7 +22,10 @@ juce_add_gui_app(Pulse
     PRODUCT_NAME "Pulse"
     COMPANY_NAME "Pulse"
     BUNDLE_ID "com.pulse.visualizer"
-    VERSION "0.1.0"
+    VERSION "0.1.2"
+    # Embed the Windows icon into Pulse.exe (Explorer/taskbar/window).
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/Source/Pulse_big.png"
+    ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/Source/Pulse_small.png"
 )
 
 juce_generate_juce_header(Pulse)
@@ -97,3 +100,38 @@ target_link_libraries(Pulse
         avrt
         windowsapp
 )
+
+include(CTest)
+
+if(BUILD_TESTING)
+    juce_add_console_app(PulseCoreTests
+        PRODUCT_NAME "Pulse Core Tests"
+    )
+
+    juce_generate_juce_header(PulseCoreTests)
+
+    target_sources(PulseCoreTests
+        PRIVATE
+            Tests/PulseCoreTests.cpp
+            Source/SpectrumAnalyzer.cpp
+            Source/WaveformBuffer.cpp
+            Source/AudioBufferPolicy.h
+    )
+
+    target_include_directories(PulseCoreTests PRIVATE Source)
+
+    target_compile_definitions(PulseCoreTests
+        PRIVATE
+            JUCE_WEB_BROWSER=0
+            JUCE_USE_CURL=0
+    )
+
+    target_link_libraries(PulseCoreTests
+        PRIVATE
+            juce::juce_dsp
+            juce::juce_recommended_config_flags
+            juce::juce_recommended_warning_flags
+    )
+
+    add_test(NAME PulseCoreTests COMMAND PulseCoreTests)
+endif()

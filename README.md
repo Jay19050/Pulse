@@ -305,6 +305,12 @@ Build:
 cmake --build build --config Release
 ```
 
+Run the core regression tests:
+
+```powershell
+ctest --test-dir build -C Release --output-on-failure
+```
+
 After making changes:
 
 ```powershell

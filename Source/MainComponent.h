@@ -60,9 +60,9 @@ private:
 
     // Reconnect watchdog: if the capture thread dies mid-session (device
     // unplugged etc), retry at a throttled interval rather than hammering
-    // WASAPI every 33ms. See timerCallback().
+    // WASAPI every UI tick. See timerCallback().
     int reconnectCooldownTicks = 0;
-    static constexpr int kReconnectIntervalTicks = 60; // ~2s at the 30Hz timer
+    static constexpr int kReconnectIntervalTicks = 120; // ~2s at the 60Hz timer
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
 };

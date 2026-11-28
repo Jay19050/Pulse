@@ -68,7 +68,7 @@ VisualizerComponent::VisualizerComponent()
     setOpaque(false);
     setMouseCursor(juce::MouseCursor::CrosshairCursor);
 
-    // Runs independently of MainComponent's 30 Hz audio-analysis timer: this just
+    // Runs independently of MainComponent's 60 Hz audio-analysis timer: this just
     // repaints at display rate so the curve and the hover readout stay smooth.
     startTimerHz(60);
 }

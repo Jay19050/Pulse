@@ -4,24 +4,48 @@ SpectrumAnalyzer::SpectrumAnalyzer()
 {
     fast.fill(0.0f);
     slow.fill(0.0f);
+    peakHold.fill(0.0f);
+
+    for (int i = 0; i < spectrumPoints; ++i)
+    {
+        publishedFast[(size_t) i].store(0.0f, std::memory_order_relaxed);
+        publishedSlow[(size_t) i].store(0.0f, std::memory_order_relaxed);
+        publishedPeak[(size_t) i].store(0.0f, std::memory_order_relaxed);
+    }
 }
 
 void SpectrumAnalyzer::prepare(double newSampleRate)
 {
-    sampleRate = newSampleRate > 0.0 ? newSampleRate : 48000.0;
+    // Audio may start before AudioEngine::start() returns. Queue preparation
+    // so the capture thread applies it to its own mutable FFT state.
+    requestedSampleRate.store(newSampleRate > 0.0 ? newSampleRate : 48000.0,
+                              std::memory_order_relaxed);
+    prepareRequested.store(true, std::memory_order_release);
+}
 
-    fifoIndex = 0;
-    fifo.fill(0.0f);
-    fftData.fill(0.0f);
+void SpectrumAnalyzer::applyPendingCommands()
+{
+    if (prepareRequested.exchange(false, std::memory_order_acq_rel))
+    {
+        sampleRate = requestedSampleRate.load(std::memory_order_relaxed);
+        fifoIndex = 0;
+        fifo.fill(0.0f);
+        fftData.fill(0.0f);
+        fast.fill(0.0f);
+        slow.fill(0.0f);
+        peakHold.fill(0.0f);
+        currentLevel = 0.0f;
+        active = false;
+        rebuildFrequencyMapping();
+        publishSnapshot();
+    }
 
-    fast.fill(0.0f);
-    slow.fill(0.0f);
-    peakHold.fill(0.0f);
-
-    currentLevel = 0.0f;
-    active = false;
-
-    rebuildFrequencyMapping();
+    if (clearPeakRequested.exchange(false, std::memory_order_acq_rel))
+    {
+        peakHold.fill(0.0f);
+        for (auto& value : publishedPeak)
+            value.store(0.0f, std::memory_order_relaxed);
+    }
 }
 
 void SpectrumAnalyzer::rebuildFrequencyMapping()
@@ -58,7 +82,7 @@ void SpectrumAnalyzer::pushStereo(const float* left,
     if (left == nullptr || numSamples <= 0)
         return;
 
-    const juce::SpinLock::ScopedLockType lock(snapshotLock);
+    applyPendingCommands();
 
     for (int i = 0; i < numSamples; ++i)
     {
@@ -174,24 +198,42 @@ void SpectrumAnalyzer::processBlock()
 
         slow[(size_t) p] += (fast[(size_t) p] - slow[(size_t) p]) * 0.055f;
     }
+
+    publishSnapshot();
+}
+
+void SpectrumAnalyzer::publishSnapshot() noexcept
+{
+    for (int i = 0; i < spectrumPoints; ++i)
+    {
+        publishedFast[(size_t) i].store(fast[(size_t) i], std::memory_order_relaxed);
+        publishedSlow[(size_t) i].store(slow[(size_t) i], std::memory_order_relaxed);
+        publishedPeak[(size_t) i].store(peakHold[(size_t) i], std::memory_order_relaxed);
+    }
+
+    publishedLevel.store(currentLevel, std::memory_order_relaxed);
+    publishedActive.store(active, std::memory_order_relaxed);
 }
 
 SpectrumAnalyzer::Snapshot SpectrumAnalyzer::getSnapshot() const
 {
-    const juce::SpinLock::ScopedLockType lock(snapshotLock);
 
     Snapshot snapshot;
-    snapshot.fast = fast;
-    snapshot.slow = slow;
-    snapshot.peak = peakHold;
-    snapshot.level = currentLevel;
-    snapshot.active = active;
+
+    for (int i = 0; i < spectrumPoints; ++i)
+    {
+        snapshot.fast[(size_t) i] = publishedFast[(size_t) i].load(std::memory_order_relaxed);
+        snapshot.slow[(size_t) i] = publishedSlow[(size_t) i].load(std::memory_order_relaxed);
+        snapshot.peak[(size_t) i] = publishedPeak[(size_t) i].load(std::memory_order_relaxed);
+    }
+
+    snapshot.level = publishedLevel.load(std::memory_order_relaxed);
+    snapshot.active = publishedActive.load(std::memory_order_relaxed);
 
     return snapshot;
 }
 
 void SpectrumAnalyzer::resetPeakHold()
 {
-    const juce::SpinLock::ScopedLockType lock(snapshotLock);
-    peakHold.fill(0.0f);
+    clearPeakRequested.store(true, std::memory_order_release);
 }
