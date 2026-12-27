@@ -41,7 +41,7 @@ MainComponent::MainComponent()
     audio.setBlockCallback([this](const float* const* channels,
                                    int numChannels,
                                    int numSamples,
-                                   double /*sampleRate*/)
+                                   double rate)
     {
         if (numChannels <= 0 || channels == nullptr || channels[0] == nullptr)
             return;
@@ -51,6 +51,16 @@ MainComponent::MainComponent()
                            ? channels[1]
                            : channels[0];
 
+#if JUCE_LINUX
+        // The capture worker publishes running=true after the first callback.
+        if (audio.isStarting())
+        {
+            waveform.clear();
+            analyzer.prepare(rate);
+        }
+#else
+        juce::ignoreUnused(rate);
+#endif
         analyzer.pushStereo(left, right, numSamples);
         waveform.push(left, right, numSamples);
         goniometer.pushStereo(left, right, numSamples);
@@ -84,6 +94,14 @@ MainComponent::~MainComponent()
 
 void MainComponent::startAudio()
 {
+#if JUCE_LINUX
+    reconnectCooldownTicks = 0;
+    audioActive.store(false);
+    settingsPanel.setSampleRate(0);
+    settingsPanel.setSelectedDevice(audio.getOutputDeviceId());
+    header.setDeviceInfo("connecting to output...");
+    audio.start();
+#else
     if (!audio.start())
     {
         audioActive.store(false);
@@ -92,6 +110,12 @@ void MainComponent::startAudio()
     }
 
     analyzer.prepare(audio.getSampleRate());
+    showAudioFormat();
+#endif
+}
+
+void MainComponent::showAudioFormat()
+{
     visualizer.prepare(audio.getSampleRate());
     audioActive.store(true);
 
@@ -126,13 +150,12 @@ void MainComponent::switchOutputDevice(const juce::String& id)
     if (id == audio.getOutputDeviceId())
         return;
 
-    audio.setOutputDeviceId(id);
 #if JUCE_LINUX
-    // The preview remembers the choice even though capture cannot start yet.
-    settingsPanel.setSelectedDevice(id);
-#else
-    startAudio(); // start() already stops any existing capture first
+    // Join the old worker before changing its selection.
+    audio.stop();
 #endif
+    audio.setOutputDeviceId(id);
+    startAudio();
 }
 
 void MainComponent::timerCallback()
@@ -145,11 +168,34 @@ void MainComponent::timerCallback()
         const auto selected = audio.getOutputDeviceId();
         if (selected.isNotEmpty() && std::none_of(devices.begin(), devices.end(),
                 [&](const auto& device) { return device.id == selected; }))
-            audio.setOutputDeviceId({});
+        {
+            switchOutputDevice({});
+        }
         settingsPanel.setDevices(std::move(devices), audio.getOutputDeviceId());
     }
-#endif
 
+    if (!audio.isStarting())
+    {
+        if (audio.isRunning() && !audioActive.load())
+        {
+            showAudioFormat();
+        }
+        else if (!audio.isRunning())
+        {
+            if (reconnectCooldownTicks == 0)
+            {
+                audioActive.store(false);
+                settingsPanel.setSampleRate(0);
+                header.setDeviceInfo(audio.getLastError() + " - retrying...");
+            }
+            if (++reconnectCooldownTicks >= kReconnectIntervalTicks)
+            {
+                refreshDeviceList();
+                startAudio();
+            }
+        }
+    }
+#else
     // Reconnect watchdog: the capture thread sets running=false on a genuine
     // WASAPI failure (see AudioEngine::captureThreadMain), most commonly the
     // selected device disappearing. Retry at a throttled interval instead of
@@ -171,13 +217,20 @@ void MainComponent::timerCallback()
         if (! audio.isRunning())
             header.setDeviceInfo("device disconnected - retrying...");
     }
+#endif
 
     auto snapshot = analyzer.getSnapshot();
-
     // ~50ms window - enough to read as a real waveform, short enough that
     // Waveform mode's per-pixel min/max columns stay dense on screen.
     const int waveformSamples = juce::jmax(256, (int) (audio.getSampleRate() * 0.05));
     waveform.getRecent(waveformSamples, waveformScratch); // fills the reused buffer, no per-tick allocation
+#if JUCE_LINUX
+    if (!audioActive.load())
+    {
+        snapshot = {};
+        waveformScratch.clear();
+    }
+#endif
     visualizer.updateData(snapshot, waveformScratch);
 
     goniometer.setActive(snapshot.active);

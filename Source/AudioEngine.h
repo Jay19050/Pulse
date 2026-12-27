@@ -25,6 +25,9 @@ public:
     bool start();
     void stop();
 
+#if JUCE_LINUX
+    bool isStarting() const noexcept { return starting.load(); }
+#endif
     bool isRunning() const noexcept { return running.load(); }
     double getSampleRate() const noexcept { return sampleRate.load(); }
     int getNumInputChannels() const noexcept { return numInputChannels.load(); }
@@ -75,6 +78,10 @@ private:
     BlockCallback blockCallback;
 
     std::atomic<bool> running { false };
+#if JUCE_LINUX
+    std::atomic<bool> starting { false };
+    std::atomic<bool> stopRequested { false };
+#endif
 #if JUCE_WINDOWS
     std::atomic<bool> initComplete { false };
     std::atomic<bool> initSucceeded { false };

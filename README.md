@@ -2,7 +2,7 @@
 
 **Pulse is a real-time audio visualizer built with C++ and JUCE.**
 
-Windows supports live audio. The [Linux preview](#linux-ui-preview) currently supports the interface, mode switching and output device discovery.
+Windows and the [Linux preview](#linux-preview) support live system audio in all six visualizer modes.
 
 It analyzes system audio and turns it into a live visual representation with a frequency spectrum, stereo goniometer, and level metering.
 
@@ -35,7 +35,7 @@ The project is inspired by the visual style and experience of modern audio monit
 
 ###  Output Device Selector
 
-* Lists available Windows render (output) devices via WASAPI enumeration
+* Lists Windows playback devices and Linux outputs with monitors
 * Switch which device Pulse listens to while running — no restart required
 * Refresh the device list on demand
 * Falls back to the system default if the selected device disconnects
@@ -89,7 +89,7 @@ The project is inspired by the visual style and experience of modern audio monit
 ##  Platform
 
 * **Windows** uses WASAPI loopback capture and Windows media sessions.
-* **Linux** builds the shared interface for X11 or XWayland. The header reports that capture is unavailable. Settings lists outputs with monitors through PipeWire’s PulseAudio service or PulseAudio. Now Playing stays hidden.
+* **Linux** uses X11 or XWayland and captures stereo playback from an output monitor through PipeWire’s PulseAudio service or PulseAudio. Now Playing stays hidden.
 
 CMake selects one audio backend from `Source/Platform/`. The root `CMakeLists.txt` is the build entry point for both systems.
 
@@ -134,7 +134,7 @@ Before building Pulse, install:
 * Visual Studio with C++ desktop development tools
 * A working Windows audio device
 
-## Linux UI preview
+## Linux preview
 
 Install Git, CMake 3.22+, Ninja, a C++20 compiler and the JUCE development dependencies. On Fedora run
 
@@ -154,7 +154,12 @@ ctest --test-dir build/linux --output-on-failure
 ./build/linux/Pulse_artefacts/Release/Pulse
 ```
 
-Select each of the six modes in the bottom bar. The selected card should highlight and the header should remain idle. Open Settings to see the default output or select another output. Use **Refresh Devices** after plugging in or removing a device. Selection lasts for the session and does not change system routing. If the list is empty, check that `pactl list sinks` shows an output with a monitor. This preview does not record audio.
+Play music through the default output. The header changes from **IDLE** to **LIVE** when Pulse detects a signal. Select a different output in Settings to monitor its mix. Pulse requests stereo float samples at the output rate, keeps analysis in memory, and does not change playback routing or save audio.
+
+- Use **Refresh Devices** after plugging in or removing hardware. Choose the new output explicitly if you change the system default while Pulse is running.
+- If the list is empty, check that `pactl list sinks` shows an output with a monitor. Pulse retries unavailable connections and never requests the default microphone.
+- To check discovery from a test build, run `./build/linux/LinuxAudioTests --list`. The columns show the output ID, label, monitor name and default flag.
+
 
 ---
 
@@ -226,7 +231,7 @@ Pulse/
 
 | Component               | Purpose                                           |
 | ------------------------ | -------------------------------------------------- |
-| `AudioEngine`            | WASAPI loopback capture, output-device enumeration/selection |
+| `AudioEngine`            | WASAPI loopback or Linux monitor capture, output selection |
 | `SpectrumAnalyzer`       | FFT and frequency analysis (shared by every mode)  |
 | `VisualizerMode`         | Common interface implemented by every visualizer mode |
 | `VisualizerSettings`     | Shared visual-only appearance parameters (sensitivity, smoothing, brightness, peak intensity, background) |

@@ -105,7 +105,9 @@ if(WIN32)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig REQUIRED)
     pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
-    add_library(PulseOutputs STATIC Source/Platform/Linux/OutputMonitor.cpp)
+    add_library(PulseOutputs STATIC
+        Source/Platform/Linux/OutputMonitor.cpp
+        Source/Platform/Linux/MonitorCapture.cpp)
     target_link_libraries(PulseOutputs PRIVATE PkgConfig::PULSE)
 
     target_sources(Pulse PRIVATE Source/Platform/Linux/AudioEngine.cpp)

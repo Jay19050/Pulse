@@ -41,12 +41,12 @@ namespace PulseLinux
                 info->name,
                 info->description && *info->description ? info->description : info->name,
                 info->monitor_source_name ? info->monitor_source_name : "",
-                false
+                false, info->sample_spec.rate
             });
         }
     }
 
-    std::vector<Sink> discoverOutputs()
+    std::vector<Sink> discoverOutputs(const std::atomic<bool>* stop)
     {
         using namespace std::chrono_literals;
         using Clock = std::chrono::steady_clock;
@@ -65,7 +65,8 @@ namespace PulseLinux
         {
             while (!ready())
             {
-                if (Clock::now() >= deadline || !PA_CONTEXT_IS_GOOD(pa_context_get_state(context.get())))
+                if ((stop && stop->load()) || Clock::now() >= deadline
+                    || !PA_CONTEXT_IS_GOOD(pa_context_get_state(context.get())))
                     return false;
                 const auto events = pa_mainloop_iterate(loop.get(), 0, nullptr);
                 if (events < 0)

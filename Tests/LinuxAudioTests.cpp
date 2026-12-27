@@ -1,4 +1,6 @@
 #include "OutputMonitor.h"
+#include "StereoBlocks.h"
+#include "MonitorCapture.h"
 #include <iostream>
 
 int main(int argc, char** argv)
@@ -13,7 +15,16 @@ int main(int argc, char** argv)
     }
 
     if (argc == 2 && std::string(argv[1]) == "--expect-no-server")
-        return discoverOutputs().empty() ? 0 : 1;
+    {
+        std::atomic<bool> stop { false };
+        bool delivered = false;
+        const auto error = captureMonitor("", stop, [&](const Sink&, unsigned, const float*, const float*, int)
+        {
+            delivered = true;
+            stop = true;
+        });
+        return discoverOutputs().empty() && !delivered && !error.empty() ? 0 : 1;
+    }
 
     int failures = 0;
     auto check = [&](bool ok, const char* message)
@@ -24,6 +35,34 @@ int main(int argc, char** argv)
             ++failures;
         }
     };
+
+    StereoBlocks stereo;
+    std::vector<float> data(2 * 4103);
+    for (size_t i = 0; i < data.size(); ++i)
+        data[i] = static_cast<float>(i % 17) / 17.0f;
+    data[0] = data[3] = 1;
+    data[1] = data[2] = 0;
+    size_t offset = 0;
+    auto verify = [&](const float* left, const float* right, int count)
+    {
+        for (int i = 0; i < count; ++i)
+        {
+            check(left[i] == data.at(offset), "left channel order");
+            check(right[i] == data.at(offset + 1), "right channel order");
+            offset += 2;
+        }
+    };
+    check(stereo.deliver(data.data(), data.size() * sizeof(float), verify), "large packet");
+    check(offset == data.size(), "no lost frames");
+    check(!stereo.deliver(data.data(), 7, verify), "reject partial frames");
+    int silence = 0;
+    stereo.deliver(nullptr, 16, [&](const float* l, const float* r, int count)
+    {
+        for (int i = 0; i < count; ++i)
+            check(l[i] == 0 && r[i] == 0, "hole clears both channels");
+        silence += count;
+    });
+    check(silence == 2, "hole preserves timing");
 
     const std::vector<Sink> sinks {
         { "a", "Speakers", "custom-monitor", false },

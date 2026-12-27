@@ -35,6 +35,7 @@ public:
 private:
     void timerCallback() override;
     void startAudio();
+    void showAudioFormat();
     void stopAudio();
     void refreshDeviceList();
     void switchOutputDevice(const juce::String& id);
