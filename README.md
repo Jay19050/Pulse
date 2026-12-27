@@ -2,7 +2,7 @@
 
 **Pulse is a real-time audio visualizer built with C++ and JUCE.**
 
-Windows supports live audio. The [Linux preview](#linux-ui-preview) currently supports the interface and mode switching only.
+Windows supports live audio. The [Linux preview](#linux-ui-preview) currently supports the interface, mode switching and output device discovery.
 
 It analyzes system audio and turns it into a live visual representation with a frequency spectrum, stereo goniometer, and level metering.
 
@@ -89,7 +89,7 @@ The project is inspired by the visual style and experience of modern audio monit
 ##  Platform
 
 * **Windows** uses WASAPI loopback capture and Windows media sessions.
-* **Linux** builds the shared interface for X11 or XWayland. The header reports that capture is unavailable. The device list is empty and Now Playing stays hidden.
+* **Linux** builds the shared interface for X11 or XWayland. The header reports that capture is unavailable. Settings lists outputs with monitors through PipeWire’s PulseAudio service or PulseAudio. Now Playing stays hidden.
 
 CMake selects one audio backend from `Source/Platform/`. The root `CMakeLists.txt` is the build entry point for both systems.
 
@@ -139,7 +139,7 @@ Before building Pulse, install:
 Install Git, CMake 3.22+, Ninja, a C++20 compiler and the JUCE development dependencies. On Fedora run
 
 ```sh
-sudo dnf install git cmake ninja-build gcc-c++ alsa-lib-devel freetype-devel fontconfig-devel \
+sudo dnf install git cmake ninja-build gcc-c++ pulseaudio-libs-devel alsa-lib-devel freetype-devel fontconfig-devel \
   libX11-devel libXcomposite-devel libXcursor-devel libXext-devel libXi-devel \
   libXinerama-devel libXrandr-devel libXrender-devel
 ```
@@ -154,7 +154,7 @@ ctest --test-dir build/linux --output-on-failure
 ./build/linux/Pulse_artefacts/Release/Pulse
 ```
 
-Select each of the six modes in the bottom bar. The selected card should highlight and the header should remain idle. This preview does not open an audio device.
+Select each of the six modes in the bottom bar. The selected card should highlight and the header should remain idle. Open Settings to see the default output or select another output. Use **Refresh Devices** after plugging in or removing a device. Selection lasts for the session and does not change system routing. If the list is empty, check that `pactl list sinks` shows an output with a monitor. This preview does not record audio.
 
 ---
 

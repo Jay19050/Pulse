@@ -1,6 +1,9 @@
 #pragma once
 
 #include <JuceHeader.h>
+#if JUCE_LINUX
+#include <future>
+#endif
 #include "AudioEngine.h"
 #include "SpectrumAnalyzer.h"
 #include "VisualizerModeManager.h"
@@ -39,6 +42,9 @@ private:
     juce::Rectangle<int> settingsPanelBounds() const;
 
     AudioEngine audio;
+#if JUCE_LINUX
+    std::future<std::vector<AudioEngine::DeviceInfo>> pendingOutputs;
+#endif
     SpectrumAnalyzer analyzer;
     WaveformBuffer waveform;
     std::vector<float> waveformScratch; // reused every tick - see WaveformBuffer::getRecent()

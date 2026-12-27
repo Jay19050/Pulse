@@ -110,12 +110,15 @@ void MainComponent::stopAudio()
 
 void MainComponent::refreshDeviceList()
 {
-    // Enumeration is COM-bound and typically takes a few ms for a handful of
-    // devices - acceptable to do synchronously on the UI thread for a
-    // deliberate, infrequent action (startup, or the user clicking Refresh),
-    // per the "don't poll devices continuously" requirement.
+#if JUCE_LINUX
+    // Never block the message thread on a server connection. The worker owns
+    // its context and has no references to the window or its components.
+    if (!pendingOutputs.valid())
+        pendingOutputs = std::async(std::launch::async, AudioEngine::enumerateOutputDevices);
+#else
     auto devices = AudioEngine::enumerateOutputDevices();
     settingsPanel.setDevices(devices, audio.getOutputDeviceId());
+#endif
 }
 
 void MainComponent::switchOutputDevice(const juce::String& id)
@@ -124,11 +127,29 @@ void MainComponent::switchOutputDevice(const juce::String& id)
         return;
 
     audio.setOutputDeviceId(id);
+#if JUCE_LINUX
+    // The preview remembers the choice even though capture cannot start yet.
+    settingsPanel.setSelectedDevice(id);
+#else
     startAudio(); // start() already stops any existing capture first
+#endif
 }
 
 void MainComponent::timerCallback()
 {
+#if JUCE_LINUX
+    if (pendingOutputs.valid()
+        && pendingOutputs.wait_for(std::chrono::seconds(0)) == std::future_status::ready)
+    {
+        auto devices = pendingOutputs.get();
+        const auto selected = audio.getOutputDeviceId();
+        if (selected.isNotEmpty() && std::none_of(devices.begin(), devices.end(),
+                [&](const auto& device) { return device.id == selected; }))
+            audio.setOutputDeviceId({});
+        settingsPanel.setDevices(std::move(devices), audio.getOutputDeviceId());
+    }
+#endif
+
     // Reconnect watchdog: the capture thread sets running=false on a genuine
     // WASAPI failure (see AudioEngine::captureThreadMain), most commonly the
     // selected device disappearing. Retry at a throttled interval instead of
