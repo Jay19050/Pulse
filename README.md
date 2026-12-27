@@ -1,6 +1,8 @@
 # Pulse
 
-**Pulse is a real-time audio visualizer for Windows, built with C++ and JUCE.**
+**Pulse is a real-time audio visualizer built with C++ and JUCE.**
+
+Windows supports live audio. The [Linux preview](#linux-ui-preview) currently supports the interface and mode switching only.
 
 It analyzes system audio and turns it into a live visual representation with a frequency spectrum, stereo goniometer, and level metering.
 
@@ -86,11 +88,10 @@ The project is inspired by the visual style and experience of modern audio monit
 
 ##  Platform
 
-Currently developed and tested for:
+* **Windows** uses WASAPI loopback capture and Windows media sessions.
+* **Linux** builds the shared interface for X11 or XWayland. The header reports that capture is unavailable. The device list is empty and Now Playing stays hidden.
 
-* **Windows**
-
-The project uses JUCE and CMake, with Windows audio support provided through the JUCE audio-device layer.
+CMake selects one audio backend from `Source/Platform/`. The root `CMakeLists.txt` is the build entry point for both systems.
 
 ---
 
@@ -98,10 +99,10 @@ The project uses JUCE and CMake, with Windows audio support provided through the
 
 Pulse is built using:
 
-* **C++17**
+* **C++20**
 * **JUCE 9.0.1**
 * **CMake**
-* **Visual Studio / MSVC**
+* **MSVC on Windows or GCC on Linux**
 
 JUCE is fetched automatically by CMake, so it does not need to be manually copied into this repository.
 
@@ -124,7 +125,7 @@ The easiest way to use Pulse is to download the latest Windows release from the 
 
 #  Build From Source
 
-## Requirements
+## Windows requirements
 
 Before building Pulse, install:
 
@@ -132,6 +133,28 @@ Before building Pulse, install:
 * CMake 3.22 or newer
 * Visual Studio with C++ desktop development tools
 * A working Windows audio device
+
+## Linux UI preview
+
+Install Git, CMake 3.22+, Ninja, a C++20 compiler and the JUCE development dependencies. On Fedora run
+
+```sh
+sudo dnf install git cmake ninja-build gcc-c++ alsa-lib-devel freetype-devel fontconfig-devel \
+  libX11-devel libXcomposite-devel libXcursor-devel libXext-devel libXi-devel \
+  libXinerama-devel libXrandr-devel libXrender-devel
+```
+
+From the repository root, build the app and the core tests. JUCE downloads during the first configuration. Lower the parallelism to 1 if memory is limited.
+
+```sh
+export CMAKE_BUILD_PARALLEL_LEVEL=2
+cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build/linux
+ctest --test-dir build/linux --output-on-failure
+./build/linux/Pulse_artefacts/Release/Pulse
+```
+
+Select each of the six modes in the bottom bar. The selected card should highlight and the header should remain idle. This preview does not open an audio device.
 
 ---
 
@@ -143,6 +166,9 @@ Pulse/
 ├── Source/
 │   ├── AudioEngine.cpp
 │   ├── AudioEngine.h
+│   ├── Platform/
+│   │   ├── Windows/AudioEngine.cpp
+│   │   └── Linux/AudioEngine.cpp
 │   ├── GoniometerComponent.cpp
 │   ├── GoniometerComponent.h
 │   ├── LevelMeterComponent.cpp
@@ -193,8 +219,7 @@ Pulse/
 │
 ├── CMakeLists.txt
 ├── .gitignore
-├── README.md
-└── LICENSE
+└── README.md
 ```
 
 ### Main components
