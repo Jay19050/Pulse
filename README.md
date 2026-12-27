@@ -1,6 +1,8 @@
 # Pulse
 
-**Pulse is a real-time audio visualizer for Windows, built with C++ and JUCE.**
+**Pulse is a real-time audio visualizer built with C++ and JUCE.**
+
+Windows and the [Linux preview](#linux-preview) support live system audio in all six visualizer modes.
 
 It analyzes system audio and turns it into a live visual representation with a frequency spectrum, stereo goniometer, and level metering.
 
@@ -33,7 +35,7 @@ The project is inspired by the visual style and experience of modern audio monit
 
 ###  Output Device Selector
 
-* Lists available Windows render (output) devices via WASAPI enumeration
+* Lists Windows playback devices and Linux outputs with monitors
 * Switch which device Pulse listens to while running — no restart required
 * Refresh the device list on demand
 * Falls back to the system default if the selected device disconnects
@@ -86,11 +88,10 @@ The project is inspired by the visual style and experience of modern audio monit
 
 ##  Platform
 
-Currently developed and tested for:
+* **Windows** uses WASAPI loopback capture and Windows media sessions.
+* **Linux** uses X11 or XWayland and captures stereo playback from an output monitor through PipeWire’s PulseAudio service or PulseAudio. Now Playing stays hidden.
 
-* **Windows**
-
-The project uses JUCE and CMake, with Windows audio support provided through the JUCE audio-device layer.
+CMake selects one audio backend from `Source/Platform/`. The root `CMakeLists.txt` is the build entry point for both systems.
 
 ---
 
@@ -98,10 +99,10 @@ The project uses JUCE and CMake, with Windows audio support provided through the
 
 Pulse is built using:
 
-* **C++17**
+* **C++20**
 * **JUCE 9.0.1**
 * **CMake**
-* **Visual Studio / MSVC**
+* **MSVC on Windows or GCC on Linux**
 
 JUCE is fetched automatically by CMake, so it does not need to be manually copied into this repository.
 
@@ -124,7 +125,7 @@ The easiest way to use Pulse is to download the latest Windows release from the 
 
 #  Build From Source
 
-## Requirements
+## Windows requirements
 
 Before building Pulse, install:
 
@@ -132,6 +133,33 @@ Before building Pulse, install:
 * CMake 3.22 or newer
 * Visual Studio with C++ desktop development tools
 * A working Windows audio device
+
+## Linux preview
+
+Install Git, CMake 3.22+, Ninja, a C++20 compiler and the JUCE development dependencies. On Fedora run
+
+```sh
+sudo dnf install git cmake ninja-build gcc-c++ pulseaudio-libs-devel alsa-lib-devel freetype-devel fontconfig-devel \
+  libX11-devel libXcomposite-devel libXcursor-devel libXext-devel libXi-devel \
+  libXinerama-devel libXrandr-devel libXrender-devel
+```
+
+From the repository root, build the app and the core tests. JUCE downloads during the first configuration. Lower the parallelism to 1 if memory is limited.
+
+```sh
+export CMAKE_BUILD_PARALLEL_LEVEL=2
+cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=ON
+cmake --build build/linux
+ctest --test-dir build/linux --output-on-failure
+./build/linux/Pulse_artefacts/Release/Pulse
+```
+
+Play music through the default output. The header changes from **IDLE** to **LIVE** when Pulse detects a signal. Select a different output in Settings to monitor its mix. Pulse requests stereo float samples at the output rate, keeps analysis in memory, and does not change playback routing or save audio.
+
+- Use **Refresh Devices** after plugging in or removing hardware. Choose the new output explicitly if you change the system default while Pulse is running.
+- If the list is empty, check that `pactl list sinks` shows an output with a monitor. Pulse retries unavailable connections and never requests the default microphone.
+- To check discovery from a test build, run `./build/linux/LinuxAudioTests --list`. The columns show the output ID, label, monitor name and default flag.
+
 
 ---
 
@@ -143,6 +171,9 @@ Pulse/
 ├── Source/
 │   ├── AudioEngine.cpp
 │   ├── AudioEngine.h
+│   ├── Platform/
+│   │   ├── Windows/AudioEngine.cpp
+│   │   └── Linux/AudioEngine.cpp
 │   ├── GoniometerComponent.cpp
 │   ├── GoniometerComponent.h
 │   ├── LevelMeterComponent.cpp
@@ -193,15 +224,14 @@ Pulse/
 │
 ├── CMakeLists.txt
 ├── .gitignore
-├── README.md
-└── LICENSE
+└── README.md
 ```
 
 ### Main components
 
 | Component               | Purpose                                           |
 | ------------------------ | -------------------------------------------------- |
-| `AudioEngine`            | WASAPI loopback capture, output-device enumeration/selection |
+| `AudioEngine`            | WASAPI loopback or Linux monitor capture, output selection |
 | `SpectrumAnalyzer`       | FFT and frequency analysis (shared by every mode)  |
 | `VisualizerMode`         | Common interface implemented by every visualizer mode |
 | `VisualizerSettings`     | Shared visual-only appearance parameters (sensitivity, smoothing, brightness, peak intensity, background) |

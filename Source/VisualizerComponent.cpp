@@ -1,3 +1,4 @@
+#include "SpectrumScale.h"
 #include "VisualizerComponent.h"
 #include "PulseTheme.h"
 #include <cmath>
@@ -16,22 +17,17 @@ namespace
     const float kGridFreqs[] = { 20.0f, 50.0f, 100.0f, 200.0f, 500.0f,
                                  1000.0f, 2000.0f, 5000.0f, 10000.0f, 20000.0f };
 
-    const float kMinFreqHz = 20.0f;
-    const float kMaxFreqHz = 20000.0f;
-
     juce::String labelForFreq(float f)
     {
         return f >= 1000.0f ? juce::String(static_cast<int>(f / 1000.0f)) + "k"
                             : juce::String(static_cast<int>(f));
     }
 
-    juce::String preciseFreq(int pointIndex)
+    juce::String preciseFreq(int pointIndex, double rate)
     {
         const float t = static_cast<float>(pointIndex)
                       / static_cast<float>(SpectrumAnalyzer::spectrumPoints - 1);
-        const float logMin = std::log10(kMinFreqHz);
-        const float logMax = std::log10(kMaxFreqHz);
-        const float f = std::pow(10.0f, logMin + t * (logMax - logMin));
+        const float f = SpectrumScale::frequency(t, rate);
 
         return f >= 1000.0f ? juce::String(f / 1000.0f, 2) + " kHz"
                             : juce::String(f, 1) + " Hz";
@@ -171,12 +167,11 @@ void VisualizerComponent::drawGrid(juce::Graphics& g, juce::Rectangle<float> plo
 {
     g.setColour(kOutlineColour.withAlpha(0.35f));
 
-    const float logMin = std::log10(kMinFreqHz);
-    const float logMax = std::log10(kMaxFreqHz);
-
     for (const float f : kGridFreqs)
     {
-        const float t = (std::log10(f) - logMin) / (logMax - logMin);
+        if (f > spectrumRate * 0.5)
+            continue;
+        const float t = SpectrumScale::position(f, spectrumRate);
         const float x = plot.getX() + t * plot.getWidth();
         g.drawVerticalLine(static_cast<int>(x), plot.getY(), plot.getBottom());
     }
@@ -192,7 +187,9 @@ void VisualizerComponent::drawGrid(juce::Graphics& g, juce::Rectangle<float> plo
 
     for (const float f : kGridFreqs)
     {
-        const float t = (std::log10(f) - logMin) / (logMax - logMin);
+        if (f > spectrumRate * 0.5)
+            continue;
+        const float t = SpectrumScale::position(f, spectrumRate);
         const float x = plot.getX() + t * plot.getWidth();
         g.drawText(labelForFreq(f),
                    juce::Rectangle<float>(x - 20.0f, plot.getBottom() + 2.0f, 40.0f, 14.0f),
@@ -479,7 +476,7 @@ void VisualizerComponent::drawHoverReadout(juce::Graphics& g, juce::Rectangle<fl
     struct Row { juce::Colour colour; juce::String text; };
     std::vector<Row> rows;
 
-    rows.push_back({ kTextColour, preciseFreq(i) });
+    rows.push_back({ kTextColour, preciseFreq(i, spectrumRate) });
 
     if (traceVisible[(size_t) TraceLive])
     {

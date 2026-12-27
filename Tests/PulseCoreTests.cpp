@@ -1,5 +1,8 @@
+#include "SpectrumScale.h"
 #include <JuceHeader.h>
-#include "AudioBufferPolicy.h"
+#if JUCE_WINDOWS
+#include "Platform/Windows/AudioBufferPolicy.h"
+#endif
 #include "SpectrumAnalyzer.h"
 #include "WaveformBuffer.h"
 
@@ -23,6 +26,7 @@ namespace
         }
     }
 
+#if JUCE_WINDOWS
     void testBufferFallbackPolicy()
     {
         REFERENCE_TIME selected = 0;
@@ -67,6 +71,8 @@ namespace
         check(calls == 2, "both configured durations are attempted");
         check(selected == 0, "no duration is reported when both attempts fail");
     }
+
+#endif
 
     void testWaveformBufferOrderingAndClear()
     {
@@ -138,6 +144,31 @@ namespace
         while (!finished.load(std::memory_order_acquire));
 
         producer.join();
+    }
+
+    void testSpectrumFrequencyScale()
+    {
+        for (double rate : { 44100.0, 48000.0 })
+        {
+            for (float hz : { 440.0f, 880.0f })
+            {
+                SpectrumAnalyzer analyzer;
+                analyzer.prepare(rate);
+                std::array<float, SpectrumAnalyzer::fftSize> tone {};
+                for (size_t i = 0; i < tone.size(); ++i)
+                    tone[i] = static_cast<float>(0.05 * std::sin(juce::MathConstants<double>::twoPi
+                                             * hz * static_cast<double>(i) / rate));
+                analyzer.pushStereo(tone.data(), nullptr, static_cast<int>(tone.size()));
+                const auto snapshot = analyzer.getSnapshot();
+                const auto& trace = snapshot.fast;
+                const auto peak = std::max_element(trace.begin(), trace.end()) - trace.begin();
+                const float x = static_cast<float>(peak) / (SpectrumAnalyzer::spectrumPoints - 1);
+                check(std::abs(SpectrumScale::frequency(x, rate) - hz) < rate / SpectrumAnalyzer::fftSize,
+                      "hover frequency agrees with the input within one FFT bin");
+                check(std::abs(SpectrumScale::position(hz, rate) - x) < 0.01f,
+                      "grid marker lies within one percent of the plotted peak");
+            }
+        }
     }
 
     void testSpectrumAnalyzerAndPeakReset()
@@ -222,10 +253,13 @@ namespace
 
 int main()
 {
+#if JUCE_WINDOWS
     testBufferFallbackPolicy();
+#endif
     testWaveformBufferOrderingAndClear();
     testWaveformBufferWraparound();
     testWaveformConcurrentReadWrite();
+    testSpectrumFrequencyScale();
     testSpectrumAnalyzerAndPeakReset();
     testSpectrumConcurrentSnapshotRead();
 

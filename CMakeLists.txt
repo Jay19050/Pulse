@@ -86,7 +86,6 @@ target_compile_definitions(Pulse
     PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
 )
 
 target_link_libraries(Pulse
@@ -96,10 +95,26 @@ target_link_libraries(Pulse
         juce::juce_gui_extra
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags
-        ole32
-        avrt
-        windowsapp
 )
+target_include_directories(Pulse PRIVATE Source)
+
+if(WIN32)
+    target_sources(Pulse PRIVATE Source/Platform/Windows/AudioEngine.cpp)
+    target_compile_definitions(Pulse PRIVATE _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+    target_link_libraries(Pulse PRIVATE ole32 avrt windowsapp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    find_package(PkgConfig REQUIRED)
+    pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
+    add_library(PulseOutputs STATIC
+        Source/Platform/Linux/OutputMonitor.cpp
+        Source/Platform/Linux/MonitorCapture.cpp)
+    target_link_libraries(PulseOutputs PRIVATE PkgConfig::PULSE)
+
+    target_sources(Pulse PRIVATE Source/Platform/Linux/AudioEngine.cpp)
+    target_link_libraries(Pulse PRIVATE PulseOutputs)
+else()
+    message(FATAL_ERROR "Pulse supports Windows and Linux")
+endif()
 
 include(CTest)
 
@@ -115,7 +130,6 @@ if(BUILD_TESTING)
             Tests/PulseCoreTests.cpp
             Source/SpectrumAnalyzer.cpp
             Source/WaveformBuffer.cpp
-            Source/AudioBufferPolicy.h
     )
 
     target_include_directories(PulseCoreTests PRIVATE Source)
@@ -134,4 +148,15 @@ if(BUILD_TESTING)
     )
 
     add_test(NAME PulseCoreTests COMMAND PulseCoreTests)
+
+    if(TARGET PulseOutputs)
+        add_executable(LinuxAudioTests Tests/LinuxAudioTests.cpp)
+        target_include_directories(LinuxAudioTests PRIVATE Source/Platform/Linux)
+        target_link_libraries(LinuxAudioTests PRIVATE PulseOutputs)
+        add_test(NAME LinuxAudioTests COMMAND LinuxAudioTests)
+        add_test(NAME LinuxNoServer COMMAND LinuxAudioTests --expect-no-server)
+        set_tests_properties(LinuxNoServer PROPERTIES
+            ENVIRONMENT "PULSE_SERVER=unix:/dev/null/pulse"
+            TIMEOUT 5)
+    endif()
 endif()
