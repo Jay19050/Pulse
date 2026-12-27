@@ -39,7 +39,9 @@ struct EnvelopeFollower
         }
 
         const float coeff = juce::jlimit(0.0f, 0.95f, smoothing); // higher = slower/smoother
-        value = value * coeff + target * (1.0f - coeff);
+        // Give attacks less damping than releases so hits appear on the first frame.
+        const float retained = std::abs(target) > std::abs(value) ? coeff * coeff : coeff;
+        value = value * retained + target * (1.0f - retained);
         return value;
     }
 };

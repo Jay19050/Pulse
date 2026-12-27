@@ -14,17 +14,17 @@ The project is inspired by the visual style and experience of modern audio monit
 
 ### Real-time Spectrum Analyzer
 
-* Live frequency spectrum visualization
-* FFT-based audio analysis
-* Logarithmic frequency distribution
-* Fast live spectrum response
-* Slower reference trace for visual persistence
-* Frequency scale from low to high frequencies
+* The Spectrum view uses a 2,048-sample FFT and 256 logarithmic points from 20 Hz to 20 kHz.
+* **IN** shows system audio. **OUT** shows a visual EQ preview. With the EQ flat, the traces overlap.
+* The yellow **Live bands** line shows the strongest output level in each of ten frequency bands. Select **Edit EQ** to switch to gain controls. Drag a dot vertically to preview up to ±12 dB or double-click to reset it. Select **Done** to see the live levels again. Playback stays unchanged.
+* Hover for readings, toggle **smooth** for frequency averaging, or click the plot to reset peak hold.
 
-###  Multiple Visualizer Modes
+The graph, scope and meters adapt [FxSound Mac's experimental visualizer](https://github.com/okku007/fxsound-macos/tree/experimental/FxSoundMac/Source/UI/Visualizer). See the [source notes and AGPLv3 license](Source/FxVisualizer/README.md).
 
-* Six switchable real-time visualizer modes, all driven by the same shared audio-analysis pipeline (no per-mode FFT):
-  * **Spectrum** — the original LIVE / AVG / PEAK HOLD view, with a collapsible legend, hover readout, and per-trace visibility toggles
+### Multiple Visualizer Modes
+
+* All six modes use the same system audio capture.
+  * **Spectrum** — IN, OUT, peak hold and live bands or EQ curve with a collapsible legend and individual trace switches
   * **Filled Spectrum** — a clean, single-trace filled version of the spectrum
   * **Waveform** — a real-time scrolling oscilloscope of the raw audio signal
   * **Circular** — a 360° radial spectrum with a peak-hold ring
@@ -54,16 +54,13 @@ The project is inspired by the visual style and experience of modern audio monit
 
 ###  Level Metering
 
-* Real-time audio level monitoring
-* Dynamic response to incoming audio
-* Designed for continuous audio visualization
+* Two fixed-height RMS bars show the system mix and EQ preview. Thin markers show peak levels.
+* The gain readout compares RMS levels. The clip counter counts preview samples at or above 0.999 in absolute amplitude.
 
-###  Stereo Goniometer
+### Stereo Goniometer
 
-* Real-time stereo field visualization
-* Mid/Side-based stereo representation
-* Visual response to left/right stereo movement
-* Circular stereo field display
+* Grey dots show input and red dots show the preview. Mono produces a vertical line and opposite-phase channels produce a horizontal line.
+* **FIT** is on by default so quiet signals remain visible. Click the scope to switch between fitted and raw amplitude. The display zoom leaves the correlation and meters unchanged.
 
 ###  Interface
 
@@ -141,7 +138,7 @@ Install Git, CMake 3.22+, Ninja, a C++20 compiler and the JUCE development depen
 ```sh
 sudo dnf install git cmake ninja-build gcc-c++ pulseaudio-libs-devel alsa-lib-devel freetype-devel fontconfig-devel \
   libX11-devel libXcomposite-devel libXcursor-devel libXext-devel libXi-devel \
-  libXinerama-devel libXrandr-devel libXrender-devel
+  libXinerama-devel libXrandr-devel libXrender-devel libglvnd-devel
 ```
 
 From the repository root, build the app and the core tests. JUCE downloads during the first configuration. Lower the parallelism to 1 if memory is limited.
@@ -153,6 +150,15 @@ cmake --build build/linux
 ctest --test-dir build/linux --output-on-failure
 ./build/linux/Pulse_artefacts/Release/Pulse
 ```
+
+The Linux build enables OpenGL when CMake finds EGL and GL development files
+(`libglvnd-devel` on Fedora or `libegl-dev libgl-dev` on Ubuntu). Pulse uses
+JUCE's existing component drawing with an OpenGL context and falls back to
+software if context setup fails or a software rasterizer is detected.
+To compare renderers or troubleshoot a driver, run
+`PULSE_RENDERER=software ./build/linux/Pulse_artefacts/Release/Pulse`.
+To build without OpenGL, pass `-DPULSE_ENABLE_OPENGL=OFF` to CMake.
+Windows keeps its native JUCE renderer.
 
 Play music through the default output. The header changes from **IDLE** to **LIVE** when Pulse detects a signal. Select a different output in Settings to monitor its mix. Pulse requests stereo float samples at the output rate, keeps analysis in memory, and does not change playback routing or save audio.
 
@@ -174,10 +180,8 @@ Pulse/
 │   ├── Platform/
 │   │   ├── Windows/AudioEngine.cpp
 │   │   └── Linux/AudioEngine.cpp
-│   ├── GoniometerComponent.cpp
-│   ├── GoniometerComponent.h
-│   ├── LevelMeterComponent.cpp
-│   ├── LevelMeterComponent.h
+│   ├── FxVisualizer/
+│   ├── MonitorFrames.h
 │   ├── Main.cpp
 │   ├── MainComponent.cpp
 │   ├── MainComponent.h
@@ -232,19 +236,19 @@ Pulse/
 | Component               | Purpose                                           |
 | ------------------------ | -------------------------------------------------- |
 | `AudioEngine`            | WASAPI loopback or Linux monitor capture, output selection |
-| `SpectrumAnalyzer`       | FFT and frequency analysis (shared by every mode)  |
+| `SpectrumAnalyzer`       | Shared FFT for alternate visualizer modes  |
 | `VisualizerMode`         | Common interface implemented by every visualizer mode |
 | `VisualizerSettings`     | Shared visual-only appearance parameters (sensitivity, smoothing, brightness, peak intensity, background) |
 | `VisualizerModeManager`  | Owns all modes, handles switching                  |
-| `VisualizerComponent`    | Spectrum mode (LIVE / AVG / PEAK HOLD + legend)    |
+| `VisualizerComponent`    | Spectrum mode and EQ preview    |
 | `ModeFilledSpectrum`     | Filled Spectrum mode                               |
 | `ModeWaveform`           | Waveform (oscilloscope) mode                       |
 | `ModeCircular`           | Circular spectrum mode                             |
 | `ModeMirror`             | Mirror spectrum mode                               |
 | `ModeParticles`          | Layered flowing particle-field mode                |
 | `WaveformBuffer`         | Rolling raw-sample buffer feeding Waveform mode     |
-| `GoniometerComponent`    | Stereo field visualization                         |
-| `LevelMeterComponent`    | Audio level visualization                          |
+| `GoniometerView`    | Stereo field visualization                         |
+| `LevelMeterView`    | Audio level visualization                          |
 | `HeaderBar`              | Logo, LIVE/IDLE indicator, device readout, settings button |
 | `ModeSelectorBar`        | Bottom mode-selector bar                           |
 | `SettingsPanel`          | Slide-out drawer: device selector, fullscreen, appearance sliders |

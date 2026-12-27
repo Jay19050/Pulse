@@ -10,11 +10,9 @@
 // (oscilloscope) mode.
 //
 // This is deliberately separate from SpectrumAnalyzer: the spectrum's FFT
-// fifo is windowed and consumed in 50%-overlapping chunks, which is the wrong
+// fifo is windowed and consumed in 75%-overlapping chunks, which is the wrong
 // shape of data for "draw the last N milliseconds of the actual waveform".
-// Unlike GoniometerComponent's dot cloud (replaced wholesale every callback,
-// since a scope only needs "what just happened"), this is a real ring buffer
-// so the trace scrolls continuously instead of jumping between blocks.
+// The ring buffer scrolls continuously across capture callbacks.
 class WaveformBuffer
 {
 public:

@@ -9,9 +9,7 @@
 // Spectrum, Waveform, Circular, Mirror, Particles). VisualizerModeManager owns
 // one instance of each and shows only the active one.
 //
-// Every mode is fed the SAME shared audio-analysis snapshot each tick - no mode
-// performs its own FFT or touches AudioEngine directly. This keeps "shared
-// analysis -> N renderers" instead of "N audio pipelines".
+// Spectrum uses the stereo monitor for input and EQ preview. Other modes use the shared snapshot.
 class VisualizerMode : public juce::Component
 {
 public:
@@ -23,8 +21,9 @@ public:
     // waveform sample count to a fixed on-screen time window).
     virtual void prepare(double /*sampleRate*/) {}
 
-    // Called every analysis tick (30 Hz, same cadence as MainComponent's
-    // timer) with the shared spectrum snapshot and a short rolling window of
+    virtual bool needsWaveform() const { return false; }
+
+    // Called while visible with the shared snapshot and a rolling window of
     // raw mono waveform samples, oldest first. Modes that don't need the raw
     // waveform (Spectrum, Filled Spectrum, Circular, Mirror) simply ignore it.
     virtual void updateData(const SpectrumAnalyzer::Snapshot& snapshot,

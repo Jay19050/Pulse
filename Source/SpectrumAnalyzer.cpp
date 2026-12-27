@@ -29,7 +29,7 @@ void SpectrumAnalyzer::applyPendingCommands()
     if (prepareRequested.exchange(false, std::memory_order_acq_rel))
     {
         sampleRate = requestedSampleRate.load(std::memory_order_relaxed);
-        fifoIndex = 0;
+        fifoIndex = fftSize - hopSize; // Zero-pad history so the first hop can be displayed.
         fifo.fill(0.0f);
         fftData.fill(0.0f);
         fast.fill(0.0f);
@@ -52,9 +52,7 @@ void SpectrumAnalyzer::applyPendingCommands()
 void SpectrumAnalyzer::rebuildFrequencyMapping()
 {
     // Exactly the mapping processBlock() used to compute inline, every
-    // point, every block - moved here so it runs once per prepare() call
-    // (startup or a device/sample-rate change) instead of ~47 times/sec on
-    // the audio thread.
+    // point, every block. Cache it once per sample rate change.
     for (int p = 0; p < spectrumPoints; ++p)
     {
         const float t = static_cast<float>(p) / static_cast<float>(spectrumPoints - 1);
@@ -93,20 +91,9 @@ void SpectrumAnalyzer::pushStereo(const float* left,
         {
             processBlock();
 
-            // -------------------------------------------------
-            // 50% overlapping FFT.
-            //
-            // Keep the newest half of the previous FFT and
-            // collect another half before calculating again.
-            //
-            // This keeps 2048-point frequency resolution while
-            // making the visualizer considerably more responsive.
-            // -------------------------------------------------
-
-            constexpr int overlap = fftSize / 2;
-
-            std::copy(fifo.begin() + overlap, fifo.end(), fifo.begin());
-
+            // 75% overlap publishes a new analysis every 256 samples.
+            constexpr int overlap = fftSize - hopSize;
+            std::copy(fifo.begin() + hopSize, fifo.end(), fifo.begin());
             fifoIndex = overlap;
         }
     }
@@ -173,11 +160,9 @@ void SpectrumAnalyzer::processBlock()
         // -----------------------------------------------------
         // Fast live spectrum.
         //
-        // Slightly slower decay compensates for updating twice
-        // as frequently now that the FFT overlaps 50%.
-        // -----------------------------------------------------
-
-        fast[(size_t) p] = juce::jmax(normalized, fast[(size_t) p] * 0.70f);
+        // The fast trace releases between beats. Peak hold and the slow
+        // reference use half-hop coefficients to preserve their timing.
+        fast[(size_t) p] = juce::jmax(normalized, fast[(size_t) p] * 0.85f);
         fast[(size_t) p] *= 0.992f;
 
         // -----------------------------------------------------
@@ -185,13 +170,13 @@ void SpectrumAnalyzer::processBlock()
         // "loudest thing that happened recently" ceiling trace.
         // -----------------------------------------------------
 
-        peakHold[(size_t) p] = juce::jmax(peakHold[(size_t) p] * 0.996f, fast[(size_t) p]);
+        peakHold[(size_t) p] = juce::jmax(peakHold[(size_t) p] * 0.9989985f, fast[(size_t) p]);
 
         // -----------------------------------------------------
         // Slow reference trace.
         // -----------------------------------------------------
 
-        slow[(size_t) p] += (fast[(size_t) p] - slow[(size_t) p]) * 0.055f;
+        slow[(size_t) p] += (fast[(size_t) p] - slow[(size_t) p]) * 0.014044f;
     }
 
     publishSnapshot();

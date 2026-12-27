@@ -1,5 +1,8 @@
 #include <JuceHeader.h>
 #include "MainComponent.h"
+#if defined(PULSE_LINUX_OPENGL)
+#include "Platform/Linux/DisplayRenderer.h"
+#endif
 
 class PulseApplication final : public juce::JUCEApplication
 {
@@ -50,10 +53,25 @@ private:
             setContentOwned(content, true);
             centreWithSize(1180, 720);
             setResizable(true, true);
+            setResizeLimits(600, 500, 32768, 32768);
             setVisible(true);
+#if defined(PULSE_LINUX_OPENGL)
+            renderer.attach(*content);
+#endif
 
             content->grabKeyboardFocus();
         }
+
+#if JUCE_LINUX
+        bool keyPressed(const juce::KeyPress& key) override
+        {
+            // X11 may deliver keys to the new peer before a child regains
+            // keyboard focus after the fullscreen transition.
+            if (content != nullptr && (key == juce::KeyPress::F11Key || key == juce::KeyPress::escapeKey))
+                return content->keyPressed(key);
+            return juce::DocumentWindow::keyPressed(key);
+        }
+#endif
 
         void closeButtonPressed() override
         {
@@ -124,6 +142,9 @@ private:
                 content->grabKeyboardFocus();
         }
 
+#if defined(PULSE_LINUX_OPENGL)
+        DisplayRenderer renderer;
+#endif
         MainComponent* content = nullptr;
         bool trueFullScreen = false;
         bool wasMaximizedBeforeFullScreen = false;

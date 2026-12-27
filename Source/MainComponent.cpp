@@ -5,13 +5,13 @@ namespace
 {
     constexpr int kHeaderHeight    = 56;
     constexpr int kModeBarHeight   = 84;
-    constexpr int kStereoRowHeight = 140;
     constexpr int kSettingsWidth   = 300;
-    constexpr int kGap = 12;
+    constexpr int kGap = 8;
 }
 
 MainComponent::MainComponent()
 {
+    setOpaque(true);
     setSize(1180, 720);
     setWantsKeyboardFocus(true);
 
@@ -35,8 +35,6 @@ MainComponent::MainComponent()
     {
         nowPlaying.setInfo(info);
     };
-
-    visualizer.onResetPeaks = [this] { analyzer.resetPeakHold(); };
 
     audio.setBlockCallback([this](const float* const* channels,
                                    int numChannels,
@@ -63,8 +61,7 @@ MainComponent::MainComponent()
 #endif
         analyzer.pushStereo(left, right, numSamples);
         waveform.push(left, right, numSamples);
-        goniometer.pushStereo(left, right, numSamples);
-        levelMeter.pushStereo(left, right, numSamples);
+        frames.push(left, right, numSamples);
     });
 
     addAndMakeVisible(header);
@@ -80,14 +77,32 @@ MainComponent::MainComponent()
 
     startAudio();
     refreshDeviceList();
-    // Sample and publish visualizer data at display-friendly cadence. The
-    // analyzer runs on the capture thread; this is only the UI handoff.
+#if JUCE_LINUX
+    // JUCE dispatches pending Linux paints immediately after vblank listeners.
+    // Read the newest data here instead of waiting another display interval.
+    displayRefresh = juce::VBlankAttachment(this, [this](double timestamp)
+    {
+        // JUCE's Linux refresh callback is timer-driven. On a 60 Hz
+        // display it can arrive a little early. Carry timing error forward
+        // instead of skipping a whole display period on early ticks.
+        constexpr double interval = 1.0 / 60.0;
+        if (timestamp + 0.003 >= nextFrameTime)
+        {
+            nextFrameTime = juce::jmax(nextFrameTime + interval, timestamp + interval * 0.5);
+            updateFrame();
+        }
+    });
+#endif
+    // Keep device discovery and retry timing independent of display refresh.
     startTimerHz(60);
 }
 
 MainComponent::~MainComponent()
 {
     stopTimer();
+#if JUCE_LINUX
+    displayRefresh = juce::VBlankAttachment{};
+#endif
     stopAudio();
     nowPlayingManager.stop();
 }
@@ -217,24 +232,42 @@ void MainComponent::timerCallback()
         if (! audio.isRunning())
             header.setDeviceInfo("device disconnected - retrying...");
     }
+    updateFrame();
 #endif
+}
 
-    auto snapshot = analyzer.getSnapshot();
-    // ~50ms window - enough to read as a real waveform, short enough that
-    // Waveform mode's per-pixel min/max columns stay dense on screen.
-    const int waveformSamples = juce::jmax(256, (int) (audio.getSampleRate() * 0.05));
-    waveform.getRecent(waveformSamples, waveformScratch); // fills the reused buffer, no per-tick allocation
+void MainComponent::updateFrame()
+{
+    const bool connected = audioActive.load() && audio.isRunning();
+    const double sampleRate = audio.getSampleRate();
+    frames.drain(connected);
+    const double now = juce::Time::getMillisecondCounterHiRes();
+    if (std::any_of(frames.input.begin(), frames.input.begin() + 2 * frames.count,
+                    [](float x) { return std::abs(x) > 0.0001f; }))
+        lastSignal = now;
 #if JUCE_LINUX
-    if (!audioActive.load())
-    {
-        snapshot = {};
-        waveformScratch.clear();
-    }
+    // Continue draining the capture queue every tick so incoming audio wakes
+    // the view immediately. Only throttle once even the 90 dB peak has faded.
+    if (connected && now - lastSignal > 7000.0 && now - lastPaintRequest < 100.0)
+        return;
+    lastPaintRequest = now;
 #endif
-    visualizer.updateData(snapshot, waveformScratch);
+    auto snapshot = connected ? analyzer.getSnapshot() : SpectrumAnalyzer::Snapshot {};
+    snapshot.active = connected && now - lastSignal < 100.0;
+    if (frames.count == 0 && !snapshot.active)
+    {
+        frames.count = juce::jlimit(1, MonitorFrames::capacity, static_cast<int>(sampleRate / 60));
+        std::fill_n(frames.input.begin(), 2 * frames.count, 0.0f);
+    }
+    preview.process(frames);
+    goniometer.setFrames(frames.input.data(), frames.count, frames.output.data(), frames.count);
+    levelMeter.setFrames(frames.input.data(), frames.count, frames.output.data(), frames.count);
 
-    goniometer.setActive(snapshot.active);
-    levelMeter.setActive(snapshot.active);
+    if (connected && visualizer.needsWaveform())
+        waveform.getRecent(juce::jmax(256, static_cast<int>(sampleRate * 0.022)), waveformScratch);
+    else
+        waveformScratch.clear();
+    visualizer.updateData(snapshot, waveformScratch);
     header.setActive(snapshot.active);
 
     if (audio.isRunning())
@@ -246,15 +279,9 @@ void MainComponent::timerCallback()
             header.setDeviceInfo(cachedDeviceInfoText); // built once in startAudio(), not reconstructed every tick
     }
 
-    // Only the visualizer needs an unconditional per-tick repaint from this
-    // timer: header/mode-selector/settings only repaint themselves when
-    // their own state actually changes (see their setters above), and
-    // Goniometer/LevelMeter already run their own independent 60Hz timers
-    // that repaint themselves. The previous blanket repaint() on the whole
-    // window forced all of those to redraw every tick regardless, even
-    // though most of them had nothing new to show. At 60Hz these components
-    // keep their own matching cadence for responsive stereo feedback.
-    visualizer.repaint();
+    // Spectrum already schedules its own repaint with the new traces.
+    if (visualizer.getActiveIndex() != 0)
+        visualizer.repaint();
 }
 
 void MainComponent::paint(juce::Graphics& g)
@@ -329,14 +356,12 @@ void MainComponent::resized()
     modeBarArea.removeFromBottom(14);
     modeSelector.setBounds(modeBarArea);
 
-    area = area.reduced(18, 0);
-    area.removeFromTop(14);
-    area.removeFromBottom(14);
-
-    auto stereoRow = area.removeFromBottom(kStereoRowHeight);
+    area = area.reduced(12);
+    const int stereoHeight = juce::jmin(200, area.getHeight() / 3);
+    auto stereoRow = area.removeFromBottom(stereoHeight);
     area.removeFromBottom(kGap);
 
-    auto gonArea = stereoRow.removeFromLeft(kStereoRowHeight);
+    auto gonArea = stereoRow.removeFromLeft(stereoHeight);
     stereoRow.removeFromLeft(kGap);
     goniometer.setBounds(gonArea);
     levelMeter.setBounds(stereoRow);

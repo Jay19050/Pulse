@@ -6,8 +6,9 @@
 class SpectrumAnalyzer
 {
 public:
-    static constexpr int fftOrder = 11;
+    static constexpr int fftOrder = 10;
     static constexpr int fftSize = 1 << fftOrder;
+    static constexpr int hopSize = fftSize / 4;
     static constexpr int spectrumPoints = 512;
 
     struct Snapshot
@@ -52,14 +53,7 @@ private:
 
     // Log-frequency bin mapping (which FFT bin pair each of the 512 spectrum
     // points interpolates between, and the interpolation fraction). This
-    // only depends on sampleRate/fftSize/spectrumPoints - none of which
-    // change between prepare() calls - so it's computed once there instead
-    // of every processBlock() call. processBlock() runs on the audio thread
-    // (pushStereo() is called directly from the WASAPI callback), and this
-    // used to involve two std::pow() calls per point, per block: with 50%
-    // overlap at a 2048-point FFT, that's roughly 512 * 2 * ~47 blocks/sec
-    // ≈ 48,000 pow() calls/sec of avoidable work sitting on the real-time
-    // audio path.
+    // depends only on the sample rate, FFT size and display resolution.
     std::array<int, spectrumPoints> binIndex0 {};
     std::array<float, spectrumPoints> binFrac {};
 

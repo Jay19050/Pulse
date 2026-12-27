@@ -1,4 +1,7 @@
 #include "SpectrumScale.h"
+#include "MonitorFrames.h"
+#include "FxVisualizer/MonitorSpectrum.h"
+#include "FxVisualizer/SpectralSmoothing.h"
 #include <JuceHeader.h>
 #if JUCE_WINDOWS
 #include "Platform/Windows/AudioBufferPolicy.h"
@@ -146,6 +149,86 @@ namespace
         producer.join();
     }
 
+    void testMonitor()
+    {
+        MonitorFrames frames;
+        PreviewEq eq;
+        eq.prepare(48000);
+        std::array<float, 1024> left {}, right {};
+        for (size_t i = 0; i < left.size(); ++i)
+            left[i] = 0.1f * std::sin(juce::MathConstants<float>::twoPi * float(i) / 48.0f);
+        frames.push(left.data(), right.data(), 240);
+        frames.push(left.data() + 240, right.data() + 240, 784);
+        frames.drain(true);
+        eq.process(frames);
+        check(frames.count == 1024 && frames.output == frames.input, "flat preview passes every pair unchanged");
+        eq.setGain(5, 6);
+        eq.process(frames);
+        check(std::abs(frames.output[2 * 972] - 0.1995f) < 0.001f && std::abs(frames.output[2 * 972 + 1]) < 1e-8f,
+              "1 kHz boost changes only the active channel");
+        check(std::abs(frames.input[2 * 972] - 0.1f) < 0.0001f, "preview leaves input untouched");
+        frames.drain(true);
+        check(frames.count == 0, "meter samples consumed once");
+        frames.push(left.data(), right.data(), 240);
+        frames.drain(false);
+        check(frames.count == 0, "disconnect drops stale pairs");
+
+        MonitorSpectrum graph;
+        graph.setSampleRate(48000);
+        for (size_t i = 0; i < MonitorSpectrum::kFftSize; ++i)
+            frames.input[2*i] = frames.input[2*i+1] = left[static_cast<size_t>(i % 48)];
+        graph.pushInterleavedStereo(frames.input.data(), MonitorSpectrum::kFftSize);
+        graph.update();
+        const auto& peaks = graph.getPeakDb();
+        const int bin = int(std::max_element(peaks.begin(), peaks.end()) - peaks.begin());
+        check(std::abs(MonitorSpectrum::frequencyForPoint(bin) - 1000) < 30, "reference spectrum locates 1 kHz");
+        graph.resetPeaks();
+        check(peaks == graph.getMagnitudesDb(), "peak reset follows current trace");
+        graph.setSampleRate(44100);
+        graph.update();
+        check(juce::approximatelyEqual(*std::max_element(peaks.begin(), peaks.end()), -90.0f), "device changes clear FFT history");
+        check(std::abs(smoothDb({0, -90}, 4)[0] + 3.01f) < 0.01f, "smoothing averages power");
+    }
+
+    void testMonitorResponse()
+    {
+        for (int rate : { 44100, 48000 })
+        {
+            MonitorSpectrum spectrum;
+            spectrum.setSampleRate(rate);
+            const auto& db = spectrum.getMagnitudesDb();
+            const int frames = rate / 60;
+            std::vector<float> block(static_cast<size_t>(frames * 2));
+            for (size_t i = 0; i < block.size(); ++i)
+                block[i] = 0.2f * std::sin(juce::MathConstants<float>::twoPi * 440.0f
+                                         * static_cast<float>(i / 2) / static_cast<float>(rate));
+            spectrum.pushInterleavedStereo(block.data(), frames);
+            spectrum.update();
+            check(*std::max_element(db.begin(), db.end()) > -32.0f,
+                  "a new tone is visible on the first display frame");
+            std::fill(block.begin(), block.end(), 0.0f);
+            for (int tick = 0; tick < 5; ++tick)
+            {
+                spectrum.pushInterleavedStereo(block.data(), frames);
+                spectrum.update();
+            }
+            check(*std::max_element(db.begin(), db.end()) < -65.0f,
+                  "a short tone releases before the next beat");
+        }
+    }
+
+    void testPromptSpectrumAttack()
+    {
+        SpectrumAnalyzer analyzer;
+        std::array<float, 256> tone {};
+        for (size_t i = 0; i < tone.size(); ++i)
+            tone[i] = 0.3f * std::sin(juce::MathConstants<float>::twoPi * float(i) / 48.0f);
+        analyzer.pushStereo(tone.data(), nullptr, static_cast<int>(tone.size()));
+        auto snapshot = analyzer.getSnapshot();
+        check(snapshot.active && *std::max_element(snapshot.fast.begin(), snapshot.fast.end()) > 0.1f,
+              "a strong onset is visible after the first 256 samples");
+    }
+
     void testSpectrumFrequencyScale()
     {
         for (double rate : { 44100.0, 48000.0 })
@@ -259,6 +342,9 @@ int main()
     testWaveformBufferOrderingAndClear();
     testWaveformBufferWraparound();
     testWaveformConcurrentReadWrite();
+    testMonitor();
+    testMonitorResponse();
+    testPromptSpectrumAttack();
     testSpectrumFrequencyScale();
     testSpectrumAnalyzerAndPeakReset();
     testSpectrumConcurrentSnapshotRead();
