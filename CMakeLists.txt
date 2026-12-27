@@ -86,7 +86,6 @@ target_compile_definitions(Pulse
     PRIVATE
         JUCE_WEB_BROWSER=0
         JUCE_USE_CURL=0
-        _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS
 )
 
 target_link_libraries(Pulse
@@ -96,10 +95,18 @@ target_link_libraries(Pulse
         juce::juce_gui_extra
         juce::juce_recommended_config_flags
         juce::juce_recommended_warning_flags
-        ole32
-        avrt
-        windowsapp
 )
+target_include_directories(Pulse PRIVATE Source)
+
+if(WIN32)
+    target_sources(Pulse PRIVATE Source/Platform/Windows/AudioEngine.cpp)
+    target_compile_definitions(Pulse PRIVATE _SILENCE_EXPERIMENTAL_COROUTINE_DEPRECATION_WARNINGS)
+    target_link_libraries(Pulse PRIVATE ole32 avrt windowsapp)
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_sources(Pulse PRIVATE Source/Platform/Linux/AudioEngine.cpp)
+else()
+    message(FATAL_ERROR "Pulse supports Windows and Linux")
+endif()
 
 include(CTest)
 
@@ -115,7 +122,6 @@ if(BUILD_TESTING)
             Tests/PulseCoreTests.cpp
             Source/SpectrumAnalyzer.cpp
             Source/WaveformBuffer.cpp
-            Source/AudioBufferPolicy.h
     )
 
     target_include_directories(PulseCoreTests PRIVATE Source)

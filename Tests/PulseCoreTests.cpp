@@ -1,5 +1,7 @@
 #include <JuceHeader.h>
-#include "AudioBufferPolicy.h"
+#if JUCE_WINDOWS
+#include "Platform/Windows/AudioBufferPolicy.h"
+#endif
 #include "SpectrumAnalyzer.h"
 #include "WaveformBuffer.h"
 
@@ -23,6 +25,7 @@ namespace
         }
     }
 
+#if JUCE_WINDOWS
     void testBufferFallbackPolicy()
     {
         REFERENCE_TIME selected = 0;
@@ -67,6 +70,8 @@ namespace
         check(calls == 2, "both configured durations are attempted");
         check(selected == 0, "no duration is reported when both attempts fail");
     }
+
+#endif
 
     void testWaveformBufferOrderingAndClear()
     {
@@ -222,7 +227,9 @@ namespace
 
 int main()
 {
+#if JUCE_WINDOWS
     testBufferFallbackPolicy();
+#endif
     testWaveformBufferOrderingAndClear();
     testWaveformBufferWraparound();
     testWaveformConcurrentReadWrite();
