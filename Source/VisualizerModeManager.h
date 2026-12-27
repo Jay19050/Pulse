@@ -4,6 +4,8 @@
 #include <memory>
 #include <vector>
 #include "VisualizerMode.h"
+class MonitorFrames;
+class PreviewEq;
 
 // Owns one instance of every visualizer mode and shows exactly one at a time,
 // filling its entire bounds.
@@ -16,28 +18,23 @@
 // switch which is visible" responsibility; it just no longer draws UI chrome
 // itself.
 //
-// Every mode receives updateData() on every tick regardless of whether it's
-// currently visible, so switching modes shows current audio immediately
-// rather than a stale frame from whenever it was last active.
+// Only the visible mode consumes new data on the display tick.
 class VisualizerModeManager final : public juce::Component
 {
 public:
-    VisualizerModeManager();
+    VisualizerModeManager(MonitorFrames&, PreviewEq&);
 
     void prepare(double sampleRate);
     void updateData(const SpectrumAnalyzer::Snapshot& snapshot, const std::vector<float>& waveform);
     void setAppearance(const VisualizerSettings& newAppearance);
 
+    bool needsWaveform() const { return modes[(size_t) activeIndex]->needsWaveform(); }
     int getNumModes() const { return (int) modes.size(); }
     juce::String getModeName(int index) const;
     int getActiveIndex() const { return activeIndex; }
     void setActiveIndex(int index);
 
     void resized() override;
-
-    // Forwarded from MainComponent so the Spectrum mode's "click to clear
-    // peak hold" behaviour keeps working when it's the active mode.
-    std::function<void()> onResetPeaks;
 
     // Fired whenever setActiveIndex() actually changes the active mode, so
     // ModeSelectorBar (or anything else showing the current mode) can repaint

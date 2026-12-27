@@ -181,8 +181,17 @@ void DeviceSelectorControl::showDeviceMenu()
                 onDeviceSelected(id);
         });
 
-    const auto screenArea = localAreaToGlobal(pillBounds.toNearestInt());
-    juce::CallOutBox::launchAsynchronously(std::move(content), screenArea, getTopLevelComponent());
+    auto* host = getTopLevelComponent();
+#if JUCE_LINUX
+    // An OpenGL surface is a native child window. Keep the popup inside
+    // the same component tree so it cannot end up behind that surface.
+    if (auto* window = findParentComponentOfClass<juce::ResizableWindow>())
+        host = window->getContentComponent();
+    const auto anchor = host->getLocalArea(this, pillBounds.toNearestInt());
+#else
+    const auto anchor = localAreaToGlobal(pillBounds.toNearestInt());
+#endif
+    juce::CallOutBox::launchAsynchronously(std::move(content), anchor, host);
 }
 
 void DeviceSelectorControl::paint(juce::Graphics& g)

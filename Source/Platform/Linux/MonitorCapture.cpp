@@ -69,9 +69,10 @@ namespace PulseLinux
         std::unique_ptr<pa_stream, decltype(&closeStream)> stream(
             pa_stream_new(context.get(), "Playback monitor", &format, &map), closeStream);
         constexpr auto automatic = UINT32_MAX;
-        const auto fragment = static_cast<uint32_t>(pa_usec_to_bytes(10000, &format));
+        const auto fragment = static_cast<uint32_t>(pa_usec_to_bytes(5000, &format));
         const pa_buffer_attr buffer { automatic, automatic, automatic, automatic, fragment };
-        if (!stream || pa_stream_connect_record(stream.get(), monitor->c_str(), &buffer, PA_STREAM_DONT_MOVE) < 0)
+        const auto flags = static_cast<pa_stream_flags_t>(PA_STREAM_DONT_MOVE | PA_STREAM_ADJUST_LATENCY);
+        if (!stream || pa_stream_connect_record(stream.get(), monitor->c_str(), &buffer, flags) < 0)
             return "Cannot open output monitor";
         auto* input = stream.get();
         while (pa_stream_get_state(input) != PA_STREAM_READY)

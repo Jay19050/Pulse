@@ -51,11 +51,15 @@ void ModeWaveform::paint(juce::Graphics& g)
     // mode's AVG trace), not a second copy of the same line.
     const float secondarySmoothing = juce::jlimit(0.0f, 0.97f, appearance.smoothing * 0.5f + 0.55f);
 
-    juce::Path mainPath, secondaryPath;
-    hiPointsBuf.clear();
-    loPointsBuf.clear();
-    bool started = false;
+    const float brightness = juce::jlimit(0.3f, 1.6f, appearance.brightness);
+    const float activeFade = active ? 1.0f : 0.35f;
+    const auto ghost = juce::Colours::white.withAlpha(0.22f * brightness * activeFade);
+    const auto glow = accent.withAlpha(0.18f * brightness * activeFade);
+    const auto trace = accent.withAlpha(juce::jmin(1.0f, 0.95f * brightness * activeFade));
 
+    // Connect adjacent sample ranges without leaving gaps. Rasterising
+    // the envelope directly avoids stroking several thousand zig-zag segments.
+    float previous = 0.0f, previousGhost = 0.0f;
     for (int col = 0; col < columns; ++col)
     {
         const int i0 = (col * n) / columns;
@@ -83,62 +87,26 @@ void ModeWaveform::paint(juce::Graphics& g)
         const float secHi = secondaryHiFollowers[(size_t) col].advance(rawHi, secondarySmoothing);
         const float secLo = secondaryLoFollowers[(size_t) col].advance(rawLo, secondarySmoothing);
 
-        const float x = plot.getX() + static_cast<float>(col);
+        const int x = static_cast<int>(plot.getX()) + col;
         const float yHi = plot.getCentreY() - hi * plot.getHeight() * 0.5f;
         const float yLo = plot.getCentreY() - lo * plot.getHeight() * 0.5f;
         const float secYHi = plot.getCentreY() - secHi * plot.getHeight() * 0.5f;
         const float secYLo = plot.getCentreY() - secLo * plot.getHeight() * 0.5f;
 
-        if (!started)
-        {
-            mainPath.startNewSubPath(x, yHi);
-            secondaryPath.startNewSubPath(x, secYHi);
-            started = true;
-        }
-        else
-        {
-            mainPath.lineTo(x, yHi);
-            secondaryPath.lineTo(x, secYHi);
-        }
-        mainPath.lineTo(x, yLo);
-        secondaryPath.lineTo(x, secYLo);
+        const float centre = (yHi + yLo) * 0.5f;
+        const float ghostCentre = (secYHi + secYLo) * 0.5f;
+        const float join = col == 0 ? centre : previous;
+        const float ghostJoin = col == 0 ? ghostCentre : previousGhost;
+        const float top = juce::jmin(yHi, join);
+        const float bottom = juce::jmax(yLo, join);
 
-        hiPointsBuf.emplace_back(x, yHi);
-        loPointsBuf.emplace_back(x, yLo);
+        g.setColour(ghost);
+        g.drawVerticalLine(x, juce::jmin(secYHi, ghostJoin) - 0.6f, juce::jmax(secYLo, ghostJoin) + 0.6f);
+        g.setColour(glow);
+        g.drawVerticalLine(x, top - 2.0f, bottom + 2.0f);
+        g.setColour(trace);
+        g.drawVerticalLine(x, top - 0.8f, bottom + 0.8f);
+        previous = centre;
+        previousGhost = ghostCentre;
     }
-
-    const float brightness = juce::jlimit(0.3f, 1.6f, appearance.brightness);
-    const float activeFade = active ? 1.0f : 0.35f;
-
-    // Secondary/ghost trace first, so the main trace reads on top of it.
-    g.setColour(juce::Colours::white.withAlpha(0.22f * brightness * activeFade));
-    g.strokePath(secondaryPath, juce::PathStrokeType(1.2f));
-
-    // Cheap glow: a wider, low-alpha stroke of the same path drawn just
-    // behind the crisp main stroke - no blur filter needed.
-    g.setColour(accent.withAlpha(0.18f * brightness * activeFade));
-    g.strokePath(mainPath, juce::PathStrokeType(4.0f));
-
-    // Translucent body fill: the TOP contour forward, then the BOTTOM
-    // contour backward, closed into one silhouette - not mainPath itself
-    // closed (that zigzags hi/lo every column and would self-intersect if
-    // closed directly).
-    if (! hiPointsBuf.empty())
-    {
-        juce::Path filled;
-        filled.startNewSubPath(hiPointsBuf.front());
-        for (size_t i = 1; i < hiPointsBuf.size(); ++i)
-            filled.lineTo(hiPointsBuf[i]);
-        for (size_t i = loPointsBuf.size(); i-- > 0; )
-            filled.lineTo(loPointsBuf[i]);
-        filled.closeSubPath();
-
-        g.setGradientFill(juce::ColourGradient(accent.withAlpha(0.16f * brightness), plot.getCentreX(), plot.getY(),
-                                                accent.withAlpha(0.02f * brightness), plot.getCentreX(), plot.getBottom(),
-                                                false));
-        g.fillPath(filled);
-    }
-
-    g.setColour(accent.withAlpha(0.95f * brightness * activeFade));
-    g.strokePath(mainPath, juce::PathStrokeType(1.6f));
 }

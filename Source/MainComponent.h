@@ -8,8 +8,9 @@
 #include "SpectrumAnalyzer.h"
 #include "VisualizerModeManager.h"
 #include "WaveformBuffer.h"
-#include "GoniometerComponent.h"
-#include "LevelMeterComponent.h"
+#include "MonitorFrames.h"
+#include "FxVisualizer/GoniometerView.h"
+#include "FxVisualizer/LevelMeterView.h"
 #include "HeaderBar.h"
 #include "ModeSelectorBar.h"
 #include "SettingsPanel.h"
@@ -34,6 +35,7 @@ public:
 
 private:
     void timerCallback() override;
+    void updateFrame();
     void startAudio();
     void showAudioFormat();
     void stopAudio();
@@ -49,9 +51,12 @@ private:
     SpectrumAnalyzer analyzer;
     WaveformBuffer waveform;
     std::vector<float> waveformScratch; // reused every tick - see WaveformBuffer::getRecent()
-    VisualizerModeManager visualizer;
-    GoniometerComponent goniometer;
-    LevelMeterComponent levelMeter;
+    MonitorFrames frames;
+    PreviewEq preview;
+    VisualizerModeManager visualizer { frames, preview };
+    GoniometerView goniometer;
+    LevelMeterView levelMeter;
+    double lastSignal = -1000;
 
     HeaderBar header;
     ModeSelectorBar modeSelector { visualizer };
@@ -71,5 +76,10 @@ private:
     int reconnectCooldownTicks = 0;
     static constexpr int kReconnectIntervalTicks = 120; // ~2s at the 60Hz timer
 
+#if JUCE_LINUX
+    double nextFrameTime = 0.0;
+    double lastPaintRequest = 0.0;
+    juce::VBlankAttachment displayRefresh;
+#endif
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(MainComponent)
 };

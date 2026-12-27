@@ -46,6 +46,11 @@ target_sources(Pulse
         Source/CurveUtils.h
         Source/VisualizerComponent.h
         Source/VisualizerComponent.cpp
+        Source/FxVisualizer/EqCurveModel.cpp
+        Source/FxVisualizer/EqGraphView.cpp
+        Source/FxVisualizer/GoniometerView.cpp
+        Source/FxVisualizer/LevelMeterView.cpp
+        Source/FxVisualizer/MonitorSpectrum.cpp
         Source/VisualizerModeManager.h
         Source/VisualizerModeManager.cpp
         Source/ModeFilledSpectrum.h
@@ -60,10 +65,6 @@ target_sources(Pulse
         Source/ModeParticles.cpp
         Source/WaveformBuffer.h
         Source/WaveformBuffer.cpp
-        Source/GoniometerComponent.h
-        Source/GoniometerComponent.cpp
-        Source/LevelMeterComponent.h
-        Source/LevelMeterComponent.cpp
         Source/IconButton.h
         Source/IconButton.cpp
         Source/HeaderBar.h
@@ -104,6 +105,16 @@ if(WIN32)
     target_link_libraries(Pulse PRIVATE ole32 avrt windowsapp)
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     find_package(PkgConfig REQUIRED)
+    option(PULSE_ENABLE_OPENGL "Enable Linux GPU rendering when EGL and GL are available" ON)
+    if(PULSE_ENABLE_OPENGL)
+        pkg_check_modules(PULSE_GL QUIET egl gl)
+        if(PULSE_GL_FOUND)
+            target_link_libraries(Pulse PRIVATE juce::juce_opengl)
+            target_compile_definitions(Pulse PRIVATE PULSE_LINUX_OPENGL=1)
+        else()
+            message(STATUS "EGL or GL development files unavailable, using software rendering")
+        endif()
+    endif()
     pkg_check_modules(PULSE REQUIRED IMPORTED_TARGET libpulse)
     add_library(PulseOutputs STATIC
         Source/Platform/Linux/OutputMonitor.cpp
@@ -128,6 +139,8 @@ if(BUILD_TESTING)
     target_sources(PulseCoreTests
         PRIVATE
             Tests/PulseCoreTests.cpp
+            Source/FxVisualizer/MonitorSpectrum.cpp
+            Source/FxVisualizer/EqCurveModel.cpp
             Source/SpectrumAnalyzer.cpp
             Source/WaveformBuffer.cpp
     )
