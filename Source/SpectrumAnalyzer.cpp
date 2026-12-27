@@ -1,3 +1,4 @@
+#include "SpectrumScale.h"
 #include "SpectrumAnalyzer.h"
 
 SpectrumAnalyzer::SpectrumAnalyzer()
@@ -58,13 +59,7 @@ void SpectrumAnalyzer::rebuildFrequencyMapping()
     {
         const float t = static_cast<float>(p) / static_cast<float>(spectrumPoints - 1);
 
-        const float minHz = 20.0f;
-        const float maxHz = static_cast<float>(sampleRate * 0.5);
-
-        // Balanced frequency distribution.
-        const float shapedT = std::pow(t, 0.72f);
-        const float hz = minHz * std::pow(maxHz / minHz, shapedT);
-
+        const float hz = SpectrumScale::frequency(t, sampleRate);
         const float bin = hz * static_cast<float>(fftSize) / static_cast<float>(sampleRate);
 
         const int i0 = juce::jlimit(1, fftSize / 2 - 2, static_cast<int>(bin));

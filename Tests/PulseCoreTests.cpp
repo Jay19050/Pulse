@@ -1,3 +1,4 @@
+#include "SpectrumScale.h"
 #include <JuceHeader.h>
 #if JUCE_WINDOWS
 #include "Platform/Windows/AudioBufferPolicy.h"
@@ -145,6 +146,31 @@ namespace
         producer.join();
     }
 
+    void testSpectrumFrequencyScale()
+    {
+        for (double rate : { 44100.0, 48000.0 })
+        {
+            for (float hz : { 440.0f, 880.0f })
+            {
+                SpectrumAnalyzer analyzer;
+                analyzer.prepare(rate);
+                std::array<float, SpectrumAnalyzer::fftSize> tone {};
+                for (size_t i = 0; i < tone.size(); ++i)
+                    tone[i] = static_cast<float>(0.05 * std::sin(juce::MathConstants<double>::twoPi
+                                             * hz * static_cast<double>(i) / rate));
+                analyzer.pushStereo(tone.data(), nullptr, static_cast<int>(tone.size()));
+                const auto snapshot = analyzer.getSnapshot();
+                const auto& trace = snapshot.fast;
+                const auto peak = std::max_element(trace.begin(), trace.end()) - trace.begin();
+                const float x = static_cast<float>(peak) / (SpectrumAnalyzer::spectrumPoints - 1);
+                check(std::abs(SpectrumScale::frequency(x, rate) - hz) < rate / SpectrumAnalyzer::fftSize,
+                      "hover frequency agrees with the input within one FFT bin");
+                check(std::abs(SpectrumScale::position(hz, rate) - x) < 0.01f,
+                      "grid marker lies within one percent of the plotted peak");
+            }
+        }
+    }
+
     void testSpectrumAnalyzerAndPeakReset()
     {
         SpectrumAnalyzer analyzer;
@@ -233,6 +259,7 @@ int main()
     testWaveformBufferOrderingAndClear();
     testWaveformBufferWraparound();
     testWaveformConcurrentReadWrite();
+    testSpectrumFrequencyScale();
     testSpectrumAnalyzerAndPeakReset();
     testSpectrumConcurrentSnapshotRead();
 

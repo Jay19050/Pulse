@@ -35,6 +35,7 @@ public:
     void setSnapshot(const SpectrumAnalyzer::Snapshot& newSnapshot);
 
     // VisualizerMode
+    void prepare(double rate) override { spectrumRate = rate; }
     void updateData(const SpectrumAnalyzer::Snapshot& snapshot, const std::vector<float>&) override
     {
         setSnapshot(snapshot); // this mode doesn't use the raw waveform
@@ -85,6 +86,7 @@ private:
     void drawLegendBackdrop(juce::Graphics& g) const;
     void drawLegendForeground(juce::Graphics& g) const;
 
+    double spectrumRate = 48000.0;
     SpectrumAnalyzer::Snapshot snapshot;
 
     // Sensitivity-scaled copies of fast/slow/peak, recomputed in setSnapshot().
